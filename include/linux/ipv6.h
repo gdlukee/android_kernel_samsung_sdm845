@@ -69,6 +69,9 @@ struct ipv6_devconf {
 	__s32		keep_addr_on_down;
 	__s32		seg6_enabled;
 	__s32		accept_ra_prefix_route;
+#ifdef CONFIG_IPV6_SEG6_HMAC
+        __s32           seg6_require_hmac;
+#endif
 
 	struct ctl_table_header *sysctl_header;
 };
