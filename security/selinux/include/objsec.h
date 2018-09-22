@@ -141,5 +141,9 @@ struct perf_event_security_struct {
 };
 
 extern unsigned int selinux_checkreqprot;
+static inline struct task_security_struct *selinux_cred(const struct cred *cred)
+{
+	return cred->security;
+}
 
 #endif /* _SELINUX_OBJSEC_H_ */
