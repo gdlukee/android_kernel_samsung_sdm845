@@ -42,6 +42,7 @@ struct sched_param {
 #include <linux/topology.h>
 #include <linux/seccomp.h>
 #include <linux/rcupdate.h>
+#include <linux/refcount.h>
 #include <linux/rculist.h>
 #include <linux/rtmutex.h>
 
@@ -1702,6 +1703,7 @@ struct task_struct {
 	unsigned long long dummy;
 #endif
 	atomic_t usage;
+refcount_t usage;
 	unsigned int flags;	/* per process flags, defined below */
 	unsigned int ptrace;
 
@@ -2498,6 +2500,7 @@ static inline void get_task_struct(struct task_struct *t) {
 #else
 #define get_task_struct(tsk) do { atomic_inc(&(tsk)->usage); } while(0)
 #endif
+#define get_task_struct(tsk) do { refcount_inc(&(tsk)->usage); } while(0)
 
 extern void __put_task_struct(struct task_struct *t);
 
@@ -2508,6 +2511,7 @@ static inline void put_task_struct(struct task_struct *t)
 		BUG();
 #endif
 	if (atomic_dec_and_test(&t->usage))
+if (refcount_dec_and_test(&t->usage))
 		__put_task_struct(t);
 }
 
