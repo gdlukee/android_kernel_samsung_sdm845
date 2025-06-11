@@ -49,4 +49,6 @@ endif
 
 source "drivers/video/klapse/Kconfig"
 
+source "drivers/gpu/trace/Kconfig"
+
 endmenu
