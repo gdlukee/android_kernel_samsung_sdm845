@@ -1583,6 +1583,7 @@ static inline bool sock_allow_reclassification(const struct sock *csk)
 struct sock *sk_alloc(struct net *net, int family, gfp_t priority,
 			  struct proto *prot, int kern);
 void sk_free(struct sock *sk);
+void sk_free_unlock_clone(struct sock *sk);
 void sk_destruct(struct sock *sk);
 struct sock *sk_clone_lock(const struct sock *sk, const gfp_t priority);
 
@@ -1867,6 +1868,8 @@ if (dst && dst->ops->negative_advice) {
 			sk->sk_dst_pending_confirm = 0;
 		}
 	}
+if (dst && dst->ops->negative_advice)
+		dst->ops->negative_advice(sk, dst);
 }
 
 static inline void
