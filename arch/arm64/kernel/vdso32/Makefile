@@ -37,7 +37,7 @@ cc32-ldoption = $(call try-run,\
 # NOSTDINC_FLAGS
 VDSO_CPPFLAGS := -nostdinc -isystem $(shell $(CC_ARM32) -print-file-name=include)
 VDSO_CPPFLAGS += $(LINUXINCLUDE)
-VDSO_CPPFLAGS += $(KBUILD_CPPFLAGS)
+VDSO_CPPFLAGS += $(filter-out -Qunused-arguments,$(KBUILD_CPPFLAGS))
 
 # Common C and assembly flags
 # From top-level Makefile
