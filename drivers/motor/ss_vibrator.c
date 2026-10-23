@@ -996,6 +996,8 @@ extern int haptic_homekey_release(void)
 
 	mutex_lock(&g_vib->lock);
 
+	max778xx_haptic_en(g_vib, true);
+
 	g_vib->f_overdrive_en = true;
 	g_vib->timevalue = 7;
 	vibe_set_freq(g_vib, 2000);
