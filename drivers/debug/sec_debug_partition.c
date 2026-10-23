@@ -170,6 +170,10 @@ seekfail_retry:
 openfail_retry:
 	set_fs(fs);
 	mutex_unlock(&ap_health_work_lock);
+	if (err_cnt >= 5) {
+		pr_warn("sec_debug_partition: partition not accessible, stopping retries\n");
+		return;
+	}
 occupied_retry:
 	queue_delayed_work(dbg_part_wq, &ap_health_work, delay);
 	pr_info("end, will retry, wr(%u).\n",
