@@ -1870,6 +1870,10 @@ if (dst && dst->ops->negative_advice) {
 	}
 if (dst && dst->ops->negative_advice)
 		dst->ops->negative_advice(sk, dst);
+if (dst && dst->ops->negative_advice) {
+		dst = dst->ops->negative_advice(dst);
+		RCU_INIT_POINTER(sk->sk_dst_cache, dst);
+	}
 }
 
 static inline void
