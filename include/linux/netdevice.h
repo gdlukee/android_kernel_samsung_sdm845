@@ -1930,13 +1930,9 @@ struct net_device {
 	struct lock_class_key	*qdisc_tx_busylock;
 	struct lock_class_key	*qdisc_running_key;
 	bool			proto_down;
-<<<<<<< HEAD
 #ifdef CONFIG_NETPM
 	bool netpm_use;
 #endif
-	struct bpf_prog __rcu	*xdp_prog;
-=======
->>>>>>> 066afea481 (UPSTREAM: net: move xdp_prog field in RX cache lines)
 };
 #define to_net_dev(d) container_of(d, struct net_device, dev)
 
