@@ -2,22 +2,25 @@
 ifeq ($(CONFIG_ARCH_SDM845), y)
 ifeq ($(filter y,$(CONFIG_SEC_STARQLTE_PROJECT) $(CONFIG_SEC_STAR2QLTE_PROJECT)),y)
 include $(srctree)/techpack/audio/config/sdm845_starq.conf
+export $(shell sed 's/=.*//' $(srctree)/techpack/audio/config/sdm845_starq.conf)
 else ifeq ($(CONFIG_SEC_CROWNQLTE_PROJECT), y)
 include $(srctree)/techpack/audio/config/sdm845_crownq.conf
+export $(shell sed 's/=.*//' $(srctree)/techpack/audio/config/sdm845_crownq.conf)
 else ifeq ($(CONFIG_SEC_LYKANLTE_PROJECT), y)
 include $(srctree)/techpack/audio/config/sdm845_lykan.conf
+export $(shell sed 's/=.*//' $(srctree)/techpack/audio/config/sdm845_lykan.conf)
 else
 include $(srctree)/techpack/audio/config/sdm845auto.conf
+export $(shell sed 's/=.*//' $(srctree)/techpack/audio/config/sdm845auto.conf)
 endif
-export
 endif
 ifeq ($(CONFIG_ARCH_SDM670), y)
 include $(srctree)/techpack/audio/config/sdm670auto.conf
-export
+export $(shell sed 's/=.*//' $(srctree)/techpack/audio/config/sdm670auto.conf)
 endif
 ifeq ($(CONFIG_ARCH_SDXPOORWILLS), y)
 include $(srctree)/techpack/audio/config/sdxpoorwillsauto.conf
-export
+export $(shell sed 's/=.*//' $(srctree)/techpack/audio/config/sdxpoorwillsauto.conf)
 endif
 
 # Use USERINCLUDE when you must reference the UAPI directories only.
