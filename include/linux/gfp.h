@@ -543,8 +543,8 @@ extern void *__alloc_page_frag(struct page_frag_cache *nc,
 extern void __free_page_frag(void *addr);
 
 /* bpf backport uses the renamed helpers; ours kept the old names */
-#define __alloc_page_frag page_frag_alloc
-#define __free_page_frag page_frag_free
+#define page_frag_alloc __alloc_page_frag
+#define page_frag_free __free_page_frag
 
 #define __free_page(page) __free_pages((page), 0)
 #define free_page(addr) free_pages((addr), 0)
