@@ -38,7 +38,7 @@ static __inline__ void *drm_calloc_large(size_t nmemb, size_t size)
 	    return kcalloc(nmemb, size, GFP_KERNEL);
 
 	return __vmalloc(size * nmemb,
-			 GFP_KERNEL | __GFP_HIGHMEM | __GFP_ZERO, PAGE_KERNEL);
+			 GFP_KERNEL | __GFP_HIGHMEM | __GFP_ZERO);
 }
 
 /* Modeled after cairo's malloc_ab, it's like calloc but without the zeroing. */
@@ -51,7 +51,7 @@ static __inline__ void *drm_malloc_ab(size_t nmemb, size_t size)
 	    return kmalloc(nmemb * size, GFP_KERNEL);
 
 	return __vmalloc(size * nmemb,
-			 GFP_KERNEL | __GFP_HIGHMEM, PAGE_KERNEL);
+			 GFP_KERNEL | __GFP_HIGHMEM);
 }
 
 static __inline__ void *drm_malloc_gfp(size_t nmemb, size_t size, gfp_t gfp)
@@ -70,7 +70,7 @@ static __inline__ void *drm_malloc_gfp(size_t nmemb, size_t size, gfp_t gfp)
 	}
 
 	return __vmalloc(size * nmemb,
-			 gfp | __GFP_HIGHMEM, PAGE_KERNEL);
+			 gfp | __GFP_HIGHMEM);
 }
 
 static __inline void drm_free_large(void *ptr)

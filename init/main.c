@@ -473,8 +473,6 @@ static void __init mm_init(void)
 	 */
 	page_ext_init_flatmem();
 	mem_init();
-	/* page_owner must be initialized after buddy is ready */
-	page_ext_init_flatmem_late();
 	kmem_cache_init();
 	percpu_init_late();
 	pgtable_init();
@@ -585,7 +583,7 @@ asmlinkage __visible void __init start_kernel(void)
 	 * - time_init() for making random_get_entropy() work on some platforms
 	 * - random_init() to initialize the RNG from from early entropy sources
 	 */
-	random_init(command_line);
+	add_device_randomness(command_line, strlen(command_line));
 	boot_init_stack_canary();
 
 	sched_clock_postinit();

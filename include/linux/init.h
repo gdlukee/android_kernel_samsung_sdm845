@@ -165,34 +165,6 @@ extern bool initcall_debug;
 #ifndef MODULE
 
 #ifndef __ASSEMBLY__
-
-#ifdef CONFIG_LTO_CLANG
-  /* prepend the variable name with __COUNTER__ to ensure correct ordering */
-  #define ___initcall_name2(c, fn, id) 	__initcall_##c##_##fn##id
-  #define ___initcall_name1(c, fn, id)	___initcall_name2(c, fn, id)
-  #define __initcall_name(fn, id) 	___initcall_name1(__COUNTER__, fn, id)
-#else
-  #define __initcall_name(fn, id) 	__initcall_##fn##id
-#endif
-
-/*
- * initcalls are now grouped by functionality into separate
- * subsections. Ordering inside the subsections is determined
- * by link order. 
- * For backwards compatibility, initcall() puts the call in 
- * the device init subsection.
- *
- * The `id' arg to __define_initcall() is needed so that multiple initcalls
- * can point at the same handler without causing duplicate-symbol build errors.
- *
- * Initcalls are run by placing pointers in initcall sections that the
- * kernel iterates at runtime. The linker can do dead code / data elimination
- * and remove that completely, so the initcall sections have to be marked
- * as KEEP() in the linker script.
- */
-#define __define_initcall(fn, id) \
-	static initcall_t __initcall_name(fn, id) __used \
-	__attribute__((__section__(".initcall" #id ".init"))) = fn;
 #ifdef CONFIG_HAVE_ARCH_PREL32_RELOCATIONS
 #define ___define_initcall(fn, id, __sec)			\
 	__ADDRESSABLE(fn)					\
@@ -266,15 +238,6 @@ extern bool initcall_debug;
 
 #define __exitcall(fn)						\
 	static exitcall_t __exitcall_##fn __exit_call = fn
-
-#define console_initcall(fn)					\
-	static initcall_t __initcall_##fn			\
-	__used __section(.con_initcall.init) = fn
-
-#define security_initcall(fn)					\
-	static initcall_t __initcall_##fn			\
-	__used __section(.security_initcall.init) = fn
-
 #ifdef CONFIG_DEFERRED_INITCALLS
 #define deferred_initcall(fn, id)				\
 	static initcall_t __initcall_##fn##id __used		\

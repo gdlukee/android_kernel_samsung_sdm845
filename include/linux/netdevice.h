@@ -2031,8 +2031,6 @@ struct net_device {
 #ifdef CONFIG_NETPM
 	bool netpm_use;
 #endif
-/* protected by rtnl_lock */
-	struct bpf_xdp_entity	xdp_state[__MAX_XDP_MODE];
 struct list_head	net_notifier_list;
 #if IS_ENABLED(CONFIG_MACSEC)
 	/* MACsec management functions */

@@ -2253,6 +2253,7 @@ void __audit_ptrace(struct task_struct *t)
 int __audit_signal_info(int sig, struct task_struct *t)
 {
 	struct audit_aux_data_pids *axp;
+	struct task_struct *tsk = current;
 	struct audit_context *ctx = audit_context();
 	kuid_t uid = current_uid(), t_uid = task_uid(t);
 
