@@ -893,5 +893,4 @@ config REFCOUNT_FULL
 	  against various use-after-free conditions that can be used in
 	  security flaw exploits.
 
->>>>>>> 24a14771b5 (BACKPORT: locking/refcount: Create unchecked atomic_t implementation)
 source "kernel/gcov/Kconfig"
