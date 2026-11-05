@@ -1363,3 +1363,9 @@ void dump_cpu_stat(void)
 
 	__pr_info(__HLINE_LEFT __HLINE_RIGHT);
 }
+
+unsigned int __attribute__((weak)) get_sec_log_idx(void) { return 0; }
+void __attribute__((weak)) sec_debug_summary_set_kloginfo(uint64_t *first_idx_paddr,
+	uint64_t *next_idx_paddr, uint64_t *log_paddr, uint64_t *size_paddr) {}
+void __attribute__((weak)) sec_debug_summary_set_kallsyms_info(struct sec_debug_summary_data_apss *apss) {}
+char __attribute__((weak)) *erased_command_line = "";
