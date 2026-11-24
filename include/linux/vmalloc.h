@@ -20,7 +20,7 @@ struct notifier_block;		/* in notifier.h */
 #define VM_UNINITIALIZED	0x00000020	/* vm_struct is not fully initialized */
 #define VM_NO_GUARD		0x00000040      /* don't add guard page */
 #define VM_KASAN		0x00000080      /* has allocated kasan shadow memory */
-#define VM_FLUSH_RESET_PERMS	0x00000100      /* Reset direct map and flush TLB on unmap */
+#define VM_FLUSH_RESET_PERMS	0x00000200
 #define VM_LOWMEM		0x00000100	/* Tracking of direct mapped lowmem */
 
 /* bits [20..32] reserved for arch specific ioremap internals */
