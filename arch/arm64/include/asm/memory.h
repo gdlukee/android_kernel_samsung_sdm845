@@ -188,6 +188,9 @@ static inline unsigned long kaslr_offset(void)
  */
 #define PHYS_PFN_OFFSET	(PHYS_OFFSET >> PAGE_SHIFT)
 
+#define untagged_addr(addr) \
+	((__typeof__(addr))sign_extend64((__force u64)(addr), 55))
+
 /*
  * Note: Drivers should NOT use these.  They are the wrong
  * translation for translating DMA addresses.  Use the driver
