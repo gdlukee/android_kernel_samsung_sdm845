@@ -185,7 +185,7 @@ static inline void sec_debug_store_pte(unsigned long addr, int idx)
 	int cpu = smp_processor_id();
 	_kern_ex_info_t *p_ex_info;
 
-	if (sec_debug_reset_ex_info) {
+	if (sec_debug_reset_ex_info && cpu >= 0 && cpu < NR_CPUS) {
 		p_ex_info = &sec_debug_reset_ex_info->kern_ex_info.info;
 		if (p_ex_info->cpu == -1) {
 			if(idx == 0)
@@ -203,7 +203,7 @@ static inline void sec_debug_save_fault_info(unsigned int esr, const char *str,
 	int cpu = smp_processor_id();
 	_kern_ex_info_t *p_ex_info;
 
-	if (sec_debug_reset_ex_info) {
+	if (sec_debug_reset_ex_info && cpu >= 0 && cpu < NR_CPUS) {
 		p_ex_info = &sec_debug_reset_ex_info->kern_ex_info.info;
 		if (p_ex_info->cpu == -1) {
 			p_ex_info->fault[cpu].esr = esr;

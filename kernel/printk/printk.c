@@ -2161,12 +2161,16 @@ EXPORT_SYMBOL(printk_emit);
 #ifdef CONFIG_SEC_DEBUG
 unsigned int get_sec_log_idx(void)
 {
+	if (!sec_log_idx_ptr)
+		return 0;
 	return *sec_log_idx_ptr;
 }
 EXPORT_SYMBOL(get_sec_log_idx);
 
 static inline void emit_sec_log_char(char c)
 {
+	if (!sec_log_buf || !sec_log_idx_ptr)
+		return;
 	sec_log_buf[*sec_log_idx_ptr % sec_log_size] = c;
 	(*sec_log_idx_ptr)++;
 }
@@ -2216,6 +2220,9 @@ EXPORT_SYMBOL(sec_debug_summary_set_kloginfo);
 #ifdef CONFIG_SEC_LOG_LAST_KMSG
 static int __init sec_log_save_old(void)
 {
+	if (!sec_log_idx_ptr || !sec_log_buf)
+		return 0;
+
 	/* provide previous log as last_kmsg */
 	last_kmsg_size =
 		min((unsigned)(1 << LAST_LOG_BUF_SHIFT), *sec_log_idx_ptr);

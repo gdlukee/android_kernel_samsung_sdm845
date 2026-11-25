@@ -34,6 +34,7 @@
 &soc {
 	qcom_seecom: qseecom@86d00000 {
 		reg = <0x86D00000 0x4800000>;
+		qcom,appsbl-qseecom-support;
 	};
 
 	qcom,ion {
