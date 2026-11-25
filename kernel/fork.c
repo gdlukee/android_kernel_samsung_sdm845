@@ -636,9 +636,14 @@ static __latent_entropy int dup_mmap(struct mm_struct *mm,
 			goto fail_nomem_policy;
 		tmp->vm_mm = mm;
 		tmp->vm_flags &= ~(VM_LOCKED | VM_LOCKONFAULT);
+#ifdef CONFIG_USERFAULTFD
 		retval = dup_userfaultfd(tmp, &uf);
 		if (retval)
 			goto fail_nomem_anon_vma_fork;
+#else
+		tmp->vm_flags &= ~(VM_UFFD_MISSING | VM_UFFD_WP);
+		tmp->vm_userfaultfd_ctx = NULL_VM_UFFD_CTX;
+#endif
 		if (tmp->vm_flags & VM_WIPEONFORK) {
 			tmp->anon_vma = NULL;
 		} else if (anon_vma_fork(tmp, mpnt))
