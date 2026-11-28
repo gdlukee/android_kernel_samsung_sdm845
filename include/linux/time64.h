@@ -1,6 +1,10 @@
 #ifndef _LINUX_TIME64_H
 #define _LINUX_TIME64_H
 
+#ifndef CONFIG_64BIT_TIME
+#define __kernel_timespec timespec
+#endif
+
 #include <uapi/linux/time.h>
 #include <linux/math64.h>
 
