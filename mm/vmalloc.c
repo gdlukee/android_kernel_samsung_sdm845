@@ -18,6 +18,7 @@
 #include <linux/interrupt.h>
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h>
+#include <linux/set_memory.h>
 #include <linux/debugobjects.h>
 #include <linux/kallsyms.h>
 #include <linux/list.h>
@@ -1586,7 +1587,15 @@ static void __vunmap(const void *addr, int deallocate_pages)
 	debug_check_no_locks_freed(addr, get_vm_area_size(area));
 	debug_check_no_obj_freed(addr, get_vm_area_size(area));
 
+	if ((area->flags & VM_FLUSH_RESET_PERMS) &&
+	    !IS_ENABLED(CONFIG_ARCH_HAS_SET_DIRECT_MAP)) {
+		set_memory_nx((unsigned long)addr, area->nr_pages);
+		set_memory_rw((unsigned long)addr, area->nr_pages);
+	}
+
 	remove_vm_area(addr);
+	if (area->flags & VM_FLUSH_RESET_PERMS)
+		vm_unmap_aliases();
 	if (deallocate_pages) {
 		int i;
 
