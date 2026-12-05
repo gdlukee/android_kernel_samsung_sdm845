@@ -471,7 +471,7 @@ void sec_nfc_clk_ctl_enable(struct sec_nfc_info *info)
 	if (info->clk_ctl)
 		return;
 
-	if (!pdata->clk)
+	if (!pdata->clk || !pdata->clk_irq)
 		return;
 
 	info->clk_state = false;
@@ -486,7 +486,7 @@ void sec_nfc_clk_ctl_disable(struct sec_nfc_info *info)
 	if (!info->clk_ctl)
 		return;
 
-	if (!pdata->clk)
+	if (!pdata->clk || !pdata->clk_irq)
 		return;
 
 	disable_irq(pdata->clk_irq);
@@ -1005,7 +1005,8 @@ static int __sec_nfc_probe(struct device *dev)
 err_gpio_firm:
 	gpio_free(pdata->ven);
 err_gpio_ven:
-	free_irq(pdata->clk_irq, info);
+	if (pdata->clk_irq)
+		free_irq(pdata->clk_irq, info);
 err_gpio_clk_parse:
 	misc_deregister(&info->miscdev);
 err_dev_reg:
@@ -1028,7 +1029,8 @@ static int __sec_nfc_remove(struct device *dev)
 	misc_deregister(&info->miscdev);
 	sec_nfc_set_mode(info, SEC_NFC_MODE_OFF);
 	free_irq(client->irq, info);
-	free_irq(pdata->clk_irq, info);
+	if (pdata->clk_irq)
+		free_irq(pdata->clk_irq, info);
 	gpio_free(pdata->irq);
 	gpio_set_value(pdata->firm, 0);
 	gpio_free(pdata->ven);
