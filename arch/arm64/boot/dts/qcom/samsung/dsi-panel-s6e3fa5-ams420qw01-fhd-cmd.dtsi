@@ -38,11 +38,8 @@
 		qcom,mdss-pan-physical-height-dimension = <93>;
 		qcom,mdss-dsi-panel-orientation = "180";
 
-		/*
-		 * The panel has no DCS brightness control: the on command
-		 * sets a fixed gamma, AID and ELVSS.
-		 */
-		qcom,mdss-dsi-bl-pmic-control-type = "bl_ctrl_dcs";
+		/* Levels 269-365 are high brightness mode (443-600 cd) */
+		qcom,mdss-dsi-bl-pmic-control-type = "bl_ctrl_s6e3fa5";
 		qcom,mdss-dsi-bl-min-level = <1>;
 		qcom,mdss-dsi-bl-max-level = <365>;
 		qcom,mdss-brightness-max-level = <365>;
