@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+/dts-v1/;
+
+#include "sdm845-v2-lykanlte-common.dtsi"
+
+/ {
+	qcom,board-id = <8 5>, <8 6>, <8 7>;
+};

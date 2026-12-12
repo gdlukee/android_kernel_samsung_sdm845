@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+/dts-v1/;
+
+#include "sdm845-v2-lykanlte-common.dtsi"
+
+/ {
+	qcom,board-id = <8 4>;
+};
+
+/* RF rail */
+&pm8998_l16 {
+	regulator-always-on;
+};

@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-/dts-v1/;
-
 #include "../sdm845-v2.dtsi"
 
 #include "sdm845-memory-lykanlte.dtsi"
@@ -13,6 +11,4 @@
 / {
 	model = "Samsung Galaxy W2019";
 	compatible = "samsung,lykanlte", "qcom,sdm845";
-	/* Board revisions 05-07; 04 differs in an RF rail, 00-03 in l23 */
-	qcom,board-id = <8 5>, <8 6>, <8 7>;
 };
