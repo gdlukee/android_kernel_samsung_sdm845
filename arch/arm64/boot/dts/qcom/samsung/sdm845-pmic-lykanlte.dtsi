@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+#include <dt-bindings/gpio/gpio.h>
+
+/* The board has no PMI8998 */
+&apps_rsc {
+	/delete-node/ rpmh-regulator-bobb1;
+};
+
+/* Rail voltages as set up by the stock firmware */
+&pm8998_l17 {
+	regulator-min-microvolt = <1050000>;
+	regulator-max-microvolt = <1050000>;
+	qcom,init-voltage = <1050000>;
+};
+
+&pm8998_l19 {
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+	qcom,init-voltage = <1800000>;
+};
+
+&pm8998_l20 {
+	regulator-min-microvolt = <2960000>;
+	qcom,init-voltage = <2960000>;
+};
+
+&pm8998_l21 {
+	regulator-name = "ALS_1.8V_AP";
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+	qcom,init-voltage = <1800000>;
+	regulator-always-on;
+};
+
+&pm8998_l22 {
+	qcom,init-voltage = <3000000>;
+};
+
+&pm8998_l23 {
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+	qcom,init-voltage = <1800000>;
+};
+
+&pm8998_l28 {
+	qcom,init-voltage = <3000000>;
+	qcom,init-mode = <RPMH_REGULATOR_MODE_HPM>;
+};
+
+&pm8998_gpios {
+	/* GPIO 3 drives the BT reset, GPIO 15 is the hold key */
+	interrupts = <0x0 0xc0 0 IRQ_TYPE_NONE>,
+		     <0x0 0xc1 0 IRQ_TYPE_NONE>,
+		     <0x0 0xc2 0 IRQ_TYPE_NONE>,
+		     <0x0 0xc3 0 IRQ_TYPE_NONE>,
+		     <0x0 0xc4 0 IRQ_TYPE_NONE>,
+		     <0x0 0xc5 0 IRQ_TYPE_NONE>,
+		     <0x0 0xc6 0 IRQ_TYPE_NONE>,
+		     <0x0 0xc7 0 IRQ_TYPE_NONE>,
+		     <0x0 0xc8 0 IRQ_TYPE_NONE>,
+		     <0x0 0xc9 0 IRQ_TYPE_NONE>,
+		     <0x0 0xca 0 IRQ_TYPE_NONE>,
+		     <0x0 0xcb 0 IRQ_TYPE_NONE>,
+		     <0x0 0xcc 0 IRQ_TYPE_NONE>,
+		     <0x0 0xcd 0 IRQ_TYPE_NONE>,
+		     <0x0 0xce 0 IRQ_TYPE_NONE>,
+		     <0x0 0xcf 0 IRQ_TYPE_NONE>,
+		     <0x0 0xd0 0 IRQ_TYPE_NONE>,
+		     <0x0 0xd1 0 IRQ_TYPE_NONE>,
+		     <0x0 0xd2 0 IRQ_TYPE_NONE>,
+		     <0x0 0xd4 0 IRQ_TYPE_NONE>,
+		     <0x0 0xd6 0 IRQ_TYPE_NONE>;
+	interrupt-names = "pm8998_gpio1", "pm8998_gpio2",
+			  "pm8998_gpio3", "pm8998_gpio4",
+			  "pm8998_gpio5", "pm8998_gpio6",
+			  "pm8998_gpio7", "pm8998_gpio8",
+			  "pm8998_gpio9", "pm8998_gpio10",
+			  "pm8998_gpio11", "pm8998_gpio12",
+			  "pm8998_gpio13", "pm8998_gpio14",
+			  "pm8998_gpio15", "pm8998_gpio16",
+			  "pm8998_gpio17", "pm8998_gpio18",
+			  "pm8998_gpio19", "pm8998_gpio21",
+			  "pm8998_gpio23";
+	qcom,gpios-disallowed = <20 22 24 25 26>;
+};
+
+&spmi_bus {
+	qcom,pm8998@0 {
+		qcom,power-on@800 {
+			qcom,s3-debounce = <128>;
+
+			/* The end call key on the keypad */
+			qcom,pon_1 {
+				qcom,support-reset = <0>;
+				linux,code = <551>;
+			};
+
+			qcom,pon_2 {
+				qcom,support-reset = <0>;
+			};
+
+			qcom,pon_3 {
+				qcom,s2-timer = <1000>;
+			};
+		};
+	};
+};
+
+&tlmm {
+	s2mpb02_sub_i2c {
+		s2mpb02_sub_i2c_default: s2mpb02_sub_i2c_default {
+			mux {
+				pins = "gpio127", "gpio128";
+				function = "gpio";
+			};
+
+			config {
+				pins = "gpio127", "gpio128";
+				drive-strength = <2>;
+				bias-disable;
+			};
+		};
+	};
+};
+
+&soc {
+	/* Display, touch and microSD PMIC */
+	s2mpb02_sub_i2c: i2c-gpio-s2mpb02-sub {
+		compatible = "i2c-gpio";
+		sda-gpios = <&tlmm 127 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&tlmm 128 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&s2mpb02_sub_i2c_default>;
+
+		pmic@59 {
+			compatible = "samsung,s2mpb02";
+			reg = <0x59>;
+
+			regulators {
+				s2mpb02_sub_l6: ldo6 {
+					regulator-name = "s2mpb02-sub-ldo6";
+					regulator-min-microvolt = <2950000>;
+					regulator-max-microvolt = <2950000>;
+				};
+
+				s2mpb02_sub_l8: ldo8 {
+					regulator-name = "s2mpb02-sub-ldo8";
+					regulator-min-microvolt = <1600000>;
+					regulator-max-microvolt = <1600000>;
+				};
+
+				s2mpb02_sub_l9: ldo9 {
+					regulator-name = "s2mpb02-sub-ldo9";
+					regulator-min-microvolt = <1800000>;
+					regulator-max-microvolt = <1800000>;
+				};
+
+				s2mpb02_sub_l12: ldo12 {
+					regulator-name = "s2mpb02-sub-ldo12";
+					regulator-min-microvolt = <1800000>;
+					regulator-max-microvolt = <1800000>;
+					regulator-boot-on;
+					regulator-always-on;
+				};
+
+				s2mpb02_sub_l13: ldo13 {
+					regulator-name = "s2mpb02-sub-ldo13";
+					regulator-min-microvolt = <1800000>;
+					regulator-max-microvolt = <1800000>;
+				};
+
+				s2mpb02_sub_l14: ldo14 {
+					regulator-name = "s2mpb02-sub-ldo14";
+					regulator-min-microvolt = <3300000>;
+					regulator-max-microvolt = <3300000>;
+				};
+
+				s2mpb02_sub_l15: ldo15 {
+					regulator-name = "s2mpb02-sub-ldo15";
+					regulator-min-microvolt = <3000000>;
+					regulator-max-microvolt = <3000000>;
+				};
+
+				s2mpb02_sub_b1: buck1 {
+					regulator-name = "s2mpb02-sub-buck1";
+					regulator-min-microvolt = <1300000>;
+					regulator-max-microvolt = <1300000>;
+					regulator-always-on;
+				};
+
+				s2mpb02_sub_bb: buck-boost {
+					regulator-name = "s2mpb02-sub-bb";
+					regulator-min-microvolt = <3500000>;
+					regulator-max-microvolt = <3500000>;
+					regulator-always-on;
+				};
+			};
+		};
+	};
+};

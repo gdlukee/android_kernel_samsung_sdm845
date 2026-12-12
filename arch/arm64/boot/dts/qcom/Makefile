@@ -26,6 +26,8 @@ dtb-$(CONFIG_ARCH_SDM845) += \
 	sdm845-v2-qvr-evt.dtb
 endif
 
+dts-dirs	+= samsung
+
 always		:= $(dtb-y)
 subdir-y	:= $(dts-dirs)
 clean-files            := *.dtb *.dtbo
