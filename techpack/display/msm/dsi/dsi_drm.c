@@ -644,6 +644,7 @@ int dsi_conn_set_info_blob(struct drm_connector *connector,
 		sde_kms_info_add_keystr(info, "backlight type", "wled");
 		break;
 	case DSI_BACKLIGHT_DCS:
+	case DSI_BACKLIGHT_S6E3FA5:
 		sde_kms_info_add_keystr(info, "backlight type", "dcs");
 		break;
 	default:
