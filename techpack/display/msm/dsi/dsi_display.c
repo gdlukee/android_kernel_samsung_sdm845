@@ -2880,6 +2880,7 @@ static ssize_t dsi_host_transfer(struct mipi_dsi_host *host,
 {
 	struct dsi_display *display;
 	int rc = 0, ret = 0;
+	bool is_read;
 
 	if (!host || !msg) {
 		DSI_ERR("Invalid params\n");
@@ -2887,6 +2888,7 @@ static ssize_t dsi_host_transfer(struct mipi_dsi_host *host,
 	}
 
 	display = to_dsi_display(host);
+	is_read = msg->rx_buf && msg->rx_len;
 
 	/* Avoid sending DCS commands when ESD recovery is pending */
 	if (atomic_read(&display->panel->esd_recovery_pending)) {
@@ -2924,7 +2926,8 @@ static ssize_t dsi_host_transfer(struct mipi_dsi_host *host,
 		}
 	}
 
-	if (display->ctrl_count > 1 && !(msg->flags & MIPI_DSI_MSG_UNICAST)) {
+	if (display->ctrl_count > 1 && !is_read &&
+			!(msg->flags & MIPI_DSI_MSG_UNICAST)) {
 		rc = dsi_display_broadcast_cmd(display, msg);
 		if (rc) {
 			DSI_ERR("[%s] cmd broadcast failed, rc=%d\n",
@@ -2940,9 +2943,15 @@ static ssize_t dsi_host_transfer(struct mipi_dsi_host *host,
 				msg->flags & MIPI_DSI_MSG_ASYNC_OVERRIDE)
 			cmd_flags |= DSI_CTRL_CMD_ASYNC_WAIT;
 
+		if (is_read)
+			cmd_flags |= DSI_CTRL_CMD_READ;
+
+		/* A read returns the number of bytes received */
 		rc = dsi_ctrl_cmd_transfer(display->ctrl[ctrl_idx].ctrl, msg,
 				&cmd_flags);
-		if (rc) {
+		if (is_read && !rc)
+			rc = -EIO;
+		if (rc < 0) {
 			DSI_ERR("[%s] cmd transfer failed, rc=%d\n",
 			       display->name, rc);
 			goto error_disable_cmd_engine;
