@@ -1,0 +1,43 @@
+Samsung S2MPB02 companion PMIC regulators
+
+The S2MPB02 provides 18 LDOs, two bucks and a buck-boost converter,
+controlled over I2C.
+
+Required properties:
+- compatible: "samsung,s2mpb02"
+- reg: I2C slave address of the device
+
+Required child node:
+- regulators: contains one node per output in use, named after the
+  output: "ldo1" ... "ldo18", "buck1", "buck2" and "buck-boost".
+  Each node uses the standard regulator properties described in
+  regulator.txt. Outputs without a node are not registered and their
+  state is left as configured by the bootloader.
+
+Output voltage ranges:
+- ldo1 - ldo5:	0.6 V - 2.1875 V, 12.5 mV steps
+- ldo6 - ldo18:	0.6 V - 3.775 V, 25 mV steps
+- buck1, buck2:	0.4 V - 1.99375 V, 6.25 mV steps
+- buck-boost:	2.6 V - 5.7875 V, 12.5 mV steps
+
+Example:
+
+	pmic@59 {
+		compatible = "samsung,s2mpb02";
+		reg = <0x59>;
+
+		regulators {
+			ldo9 {
+				regulator-name = "touch_vdd";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			buck-boost {
+				regulator-name = "bb";
+				regulator-min-microvolt = <3500000>;
+				regulator-max-microvolt = <3500000>;
+				regulator-always-on;
+			};
+		};
+	};
