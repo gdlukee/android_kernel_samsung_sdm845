@@ -130,6 +130,36 @@
 	qcom,vdd-voltage-level = <0 800000 800000>;
 };
 
+&tlmm {
+	keypad_i2c_default: keypad_i2c_default {
+		mux {
+			pins = "gpio123", "gpio124";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio123", "gpio124";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+};
+
+&soc {
+	/* STMPE1801 keypad controller; PCAL6524 GPIO expander on rev 00 */
+	keypad_i2c: i2c-gpio-keypad {
+		compatible = "i2c-gpio";
+		sda-gpios = <&tlmm 123 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&tlmm 124 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&keypad_i2c_default>;
+		status = "disabled";
+	};
+};
+
 /* Wi-Fi is a BCM4359 on PCIe0; WCN3990 and PCIe1 aren't populated */
 &soc {
 	qcom,icnss@18800000 {

@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+/dts-v1/;
+
+#include "sdm845-v2-lykanlte-common.dtsi"
+
+/ {
+	qcom,board-id = <8 0>;
+};
+
+&pm8998_l21 {
+	regulator-name = "pm8998_l21";
+	regulator-min-microvolt = <2960000>;
+	regulator-max-microvolt = <2960000>;
+	qcom,init-voltage = <2960000>;
+};
+
+/* Vibrator supply; later revisions moved it to the sub S2MPB02 */
+&pm8998_l23 {
+	regulator-min-microvolt = <2400000>;
+	regulator-max-microvolt = <3200000>;
+	qcom,init-voltage = <3200000>;
+};
+
+&tlmm {
+	expander_reset_default: expander_reset_default {
+		mux {
+			pins = "gpio69";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio69";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+};
+
+&keypad_i2c {
+	status = "okay";
+
+	expander: gpio@22 {
+		compatible = "nxp,pcal6524";
+		reg = <0x22>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		reset-gpios = <&tlmm 69 GPIO_ACTIVE_LOW>;
+		vcc-supply = <&pm8998_s4>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&expander_reset_default>;
+
+		tflash-en-hog {
+			gpio-hog;
+			gpios = <0 GPIO_ACTIVE_HIGH>;
+			output-high;
+			line-name = "tflash-en";
+		};
+	};
+};
