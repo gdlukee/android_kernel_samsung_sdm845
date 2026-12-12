@@ -312,13 +312,18 @@ static int s6sy761_power_on(struct s6sy761_data *sdata)
 	if (ret < 0)
 		return ret;
 
+	/*
+	 * A controller that was just powered up reports boot completion as
+	 * its first event. If its supplies were already on, e.g. left
+	 * enabled by the bootloader, other events may come first: rely on
+	 * the boot status alone then.
+	 */
 	event = (buffer[0] >> 2) & 0xf;
 
 	if ((event != S6SY761_EVENT_INFO &&
 	     event != S6SY761_EVENT_VENDOR_INFO) ||
-	    buffer[1] != S6SY761_INFO_BOOT_COMPLETE) {
-		return -ENODEV;
-	}
+	    buffer[1] != S6SY761_INFO_BOOT_COMPLETE)
+		dev_dbg(&sdata->client->dev, "no boot complete event\n");
 
 	ret = i2c_smbus_read_byte_data(sdata->client, S6SY761_BOOT_STATUS);
 	if (ret < 0)
@@ -327,6 +332,11 @@ static int s6sy761_power_on(struct s6sy761_data *sdata)
 	/* for some reasons the device might be stuck in the bootloader */
 	if (ret != S6SY761_BS_APPLICATION)
 		return -ENODEV;
+
+	/* drop events queued before the driver took over */
+	ret = i2c_smbus_write_byte(sdata->client, S6SY761_CLEAR_EVENT_STACK);
+	if (ret)
+		return ret;
 
 	/* enable touch functionality */
 	ret = i2c_smbus_write_word_data(sdata->client,
