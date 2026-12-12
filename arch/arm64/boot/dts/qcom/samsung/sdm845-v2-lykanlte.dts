@@ -6,6 +6,7 @@
 
 #include "sdm845-memory-lykanlte.dtsi"
 #include "sdm845-pmic-lykanlte.dtsi"
+#include "sdm845-display-lykanlte.dtsi"
 #include "sdm845-board-lykanlte.dtsi"
 
 / {

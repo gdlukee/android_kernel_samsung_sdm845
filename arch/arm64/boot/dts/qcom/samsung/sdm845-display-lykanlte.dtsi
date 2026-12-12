@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+#include <dt-bindings/clock/mdss-10nm-pll-clk.h>
+
+#include "dsi-panel-s6e3fa5-ams420qw01-fhd-cmd.dtsi"
+
+/*
+ * Inner and outer panels share DSI0; the bootloader drives the panel
+ * select line (gpio95) from the lid state and powers the matching panel.
+ */
+
+&sde_dsi_active {
+	mux {
+		pins = "gpio6";
+	};
+
+	config {
+		pins = "gpio6";
+	};
+};
+
+&sde_dsi_suspend {
+	mux {
+		pins = "gpio6";
+	};
+
+	config {
+		pins = "gpio6";
+	};
+};
+
+&soc {
+	sde_dsi: qcom,dsi-display-primary {
+		compatible = "qcom,dsi-display";
+		label = "primary";
+
+		qcom,dsi-ctrl = <&mdss_dsi0>;
+		qcom,dsi-phy = <&mdss_dsi_phy0>;
+
+		clocks = <&mdss_dsi0_pll BYTECLK_MUX_0_CLK>,
+			 <&mdss_dsi0_pll PCLK_MUX_0_CLK>;
+		clock-names = "mux_byte_clk0", "mux_pixel_clk0";
+
+		pinctrl-names = "panel_active", "panel_suspend";
+		pinctrl-0 = <&sde_dsi_active &sde_te_active>;
+		pinctrl-1 = <&sde_dsi_suspend &sde_te_suspend>;
+
+		qcom,platform-te-gpio = <&tlmm 10 0>;
+		qcom,panel-te-source = <0>;
+
+		vdd3-supply = <&s2mpb02_sub_l13>;
+		vddr-supply = <&s2mpb02_sub_l8>;
+		vci-supply = <&s2mpb02_sub_l15>;
+
+		qcom,mdp = <&mdss_mdp>;
+		qcom,dsi-default-panel = <&dsi_s6e3fa5_ams420qw01_cmd>;
+	};
+
+	sde_wb: qcom,wb-display@0 {
+		compatible = "qcom,wb-display";
+		cell-index = <0>;
+		label = "wb_display";
+	};
+};
+
+&mdss_mdp {
+	connectors = <&sde_rscc &sde_wb &sde_dsi>;
+};
+
+/* DisplayPort alt mode is managed by the MAX77705 CCIC, not described yet */
+&sde_dp {
+	status = "disabled";
+};
+
+&mdss_dsi_phy0 {
+	qcom,platform-lane-config = [00 20 00 00
+				     00 20 00 00
+				     00 20 00 00
+				     00 20 00 00
+				     00 20 00 80];
+};
+
+&dsi_s6e3fa5_ams420qw01_cmd {
+	qcom,platform-reset-gpio = <&tlmm 6 0>;
+};
