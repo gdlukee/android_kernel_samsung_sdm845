@@ -16,6 +16,8 @@
 #include "msm_vidc_debug.h"
 #include "msm_vidc_clocks.h"
 
+#define HYBRID_HIER_P_LAYERS 3
+
 #define MSM_VIDC_MIN_UBWC_COMPLEXITY_FACTOR (1 << 16)
 #define MSM_VIDC_MAX_UBWC_COMPLEXITY_FACTOR (4 << 16)
 
@@ -1644,6 +1646,29 @@ int msm_vidc_decide_core_and_power_mode(struct msm_vidc_inst *inst)
 		V4L2_CID_MPEG_VIDC_VIDEO_HIER_P_NUM_LAYERS);
 	hier_mode |= msm_comm_g_ctrl_for_id(inst,
 		V4L2_CID_MPEG_VIDC_VIDEO_HYBRID_HIERP_MODE);
+
+	/*
+	 * A session can only be split across both cores if it has temporal
+	 * layers. Add them if a single core is too slow, as for 4K at 60 FPS.
+	 */
+	if (inst->session_type == MSM_VIDC_ENCODER && !hier_mode &&
+		inst->capability.max_video_cores.max >= VIDC_CORE_ID_3 &&
+		inst->capability.hier_p_hybrid.max >= HYBRID_HIER_P_LAYERS &&
+		inst->clk_data.work_mode == VIDC_WORK_MODE_2 &&
+		current_inst_lp_load + min_lp_load >= max_freq) {
+		struct hal_hybrid_hierp hyb_hierp = {
+			.layers = HYBRID_HIER_P_LAYERS,
+		};
+
+		rc = call_hfi_op(hdev, session_set_property,
+			(void *)inst->session,
+			HAL_PARAM_VENC_HIER_P_HYBRID_MODE, &hyb_hierp);
+		if (rc)
+			dprintk(VIDC_WARN,
+				"Failed to enable hybrid hier-P %pK\n", inst);
+		else
+			hier_mode = 1;
+	}
 
 	/* Try for preferred core based on settings. */
 	if (inst->session_type == MSM_VIDC_ENCODER && hier_mode &&
