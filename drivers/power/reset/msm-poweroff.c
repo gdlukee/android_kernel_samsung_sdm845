@@ -486,14 +486,26 @@ static void msm_restart_prepare(const char *cmd)
 				(cmd != NULL && cmd[0] != '\0'));
 	}
 
-	if (force_warm_reboot)
+	/*
+	 * A warm reset keeps PON_REASON1 of the last power-on. With a cable in
+	 * and neither KPDPWR nor HARD_RESET there, ABL boots the offline
+	 * charger, except on the way to recovery or download mode.
+	 */
+	if (force_warm_reboot && (in_panic || (cmd != NULL &&
+	    (!strncmp(cmd, "recovery", 8) || !strncmp(cmd, "bootloader", 10))))) {
 		pr_info("Forcing a warm reset of the system\n");
+		need_warm_reset = true;
+	}
 
 	/* Hard reset the PMIC unless memory contents must be maintained. */
-	if (force_warm_reboot || need_warm_reset)
+	if (need_warm_reset)
 		qpnp_pon_system_pwr_off(PON_POWER_OFF_WARM_RESET);
 	else
 		qpnp_pon_system_pwr_off(PON_POWER_OFF_HARD_RESET);
+
+	/* Both survive the reset: overwrite a reason left by a past reboot */
+	qpnp_pon_set_restart_reason(PON_RESTART_REASON_NORMALBOOT);
+	__raw_writel(0x77665501, restart_reason);
 
 	if (cmd != NULL) {
 		if (!strncmp(cmd, "bootloader", 10)) {
@@ -594,6 +606,8 @@ static void do_msm_poweroff(void)
 
 	set_dload_mode(0);
 	scm_disable_sdi();
+	/* ABL drops its PARAM_BOOT_RECOVERY_ENTER flag only on this reason */
+	qpnp_pon_set_restart_reason(PON_RESTART_REASON_NORMALBOOT);
 	qpnp_pon_system_pwr_off(PON_POWER_OFF_SHUTDOWN);
 
 	halt_spmi_pmic_arbiter();

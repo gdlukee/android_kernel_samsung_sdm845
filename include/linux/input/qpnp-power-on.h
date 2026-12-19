@@ -54,6 +54,8 @@ enum pon_restart_reason {
 	PON_RESTART_REASON_DMVERITY_CORRUPTED	= 0x04,
 	PON_RESTART_REASON_DMVERITY_ENFORCE	= 0x05,
 	PON_RESTART_REASON_KEYS_CLEAR		= 0x06,
+	/* Samsung bootloaders: a plain reboot, so no stale reason is kept */
+	PON_RESTART_REASON_NORMALBOOT		= 0x14,
 };
 
 #ifdef CONFIG_INPUT_QPNP_POWER_ON
