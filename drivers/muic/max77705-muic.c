@@ -1578,10 +1578,6 @@ static u8 max77705_resolve_chgtyp(struct max77705_muic_data *muic_data, u8 chgty
 		u8 spchgtyp, u8 dcdtmo, int irq)
 {
 	u8 ret = chgtyp;
-	u8 ccistat = 0;
-
-	max77705_read_reg(muic_data->i2c, REG_CC_STATUS0, &ccistat);
-	ccistat = (ccistat & BIT_CCIStat) >> FFS(BIT_CCIStat);
 
 #if defined(CONFIG_HICCUP_CHARGER)
 	/* Check hiccup mode */
@@ -1603,20 +1599,7 @@ static u8 max77705_resolve_chgtyp(struct max77705_muic_data *muic_data, u8 chgty
 	/* Check DCD timeout */
 	if (dcdtmo && chgtyp == CHGTYP_USB &&
 			(irq == muic_data->irq_chgtyp || irq == MUIC_IRQ_INIT_DETECT)) {
-		if (irq == MUIC_IRQ_INIT_DETECT) {
-			ret = CHGTYP_TIMEOUT_OPEN;
-
-			if (ccistat == CCI_500mA) {
-				ret = CHGTYP_NO_VOLTAGE;
-				muic_data->dcdtmo_retry++;
-				pr_info("%s:%s DCD_TIMEOUT retry count: %d\n",
-						MUIC_DEV_NAME, __func__,
-						muic_data->dcdtmo_retry);
-				max77705_muic_enable_chgdet(muic_data);
-			}
-		} else {
-			ret = (muic_data->dcdtmo_retry >= muic_data->bc1p2_retry_count) ? CHGTYP_TIMEOUT_OPEN : CHGTYP_NO_VOLTAGE;
-		}
+		ret = CHGTYP_TIMEOUT_OPEN;
 		goto out;
 	}
 
@@ -1715,20 +1698,14 @@ static void max77705_muic_fail_read_reg(struct max77705_muic_data *muic_data, in
 static void max77705_muic_detect_dev(struct max77705_muic_data *muic_data, int irq)
 {
 	struct i2c_client *i2c = muic_data->i2c;
-#if defined(CONFIG_USB_HW_PARAM)
-	struct otg_notify *o_notify = get_otg_notify();
-#endif
 	muic_attached_dev_t new_dev = ATTACHED_DEV_NONE_MUIC;
 	int intr = MUIC_INTR_DETACH;
 	u8 status[5];
-	u8 adc, vbvolt, chgtyp, spchgtyp, sysmsg, vbadc, dcdtmo, ccstat, fakvb;
+	u8 adc, vbvolt, chgtyp, spchgtyp, sysmsg, vbadc, dcdtmo, ccstat;
 	int ret;
 	int retry = 0;
 	int retry_count = 3;
 
-#ifdef CONFIG_USB_NOTIFY_PROC_LOG
-	int event;
-#endif
 #if defined(CONFIG_HICCUP_CHARGER) && defined(CONFIG_MUIC_NOTIFIER)
 	int detach_attached_dev;
 #endif
@@ -1767,10 +1744,12 @@ static void max77705_muic_detect_dev(struct max77705_muic_data *muic_data, int i
 	vbadc = (status[0] & USBC_STATUS1_VBADC_MASK) >> USBC_STATUS1_VBADC_SHIFT;
 	dcdtmo = (status[2] & BC_STATUS_DCDTMO_MASK) >> BC_STATUS_DCDTMO_SHIFT;
 	ccstat = (status[4] & BIT_CCStat) >> FFS(BIT_CCStat);
-	fakvb = (status[0] & USBC_STATUS1_FAKVB_MASK) >> USBC_STATUS1_FAKVB_SHIFT;
 	
-	pr_info("%s:%s adc:0x%x vbvolt:0x%x chgtyp:0x%x spchgtyp:0x%x sysmsg:0x%x vbadc:0x%x dcdtmo:0x%x fakvb:0x%x\n",
-		MUIC_DEV_NAME, __func__, adc, vbvolt, chgtyp, spchgtyp, sysmsg, vbadc, dcdtmo, fakvb);
+	pr_info("%s:%s adc:0x%x vbvolt:0x%x chgtyp:0x%x spchgtyp:0x%x sysmsg:0x%x vbadc:0x%x dcdtmo:0x%x\n",
+		MUIC_DEV_NAME, __func__, adc, vbvolt, chgtyp, spchgtyp, sysmsg, vbadc, dcdtmo);
+
+	/* Set the fake_vbus charger type */
+	muic_data->fake_chgtyp = chgtyp;
 
 	if (irq == muic_data->irq_vbadc) {
 		if (vbadc == MAX77705_VBADC_3_8V_TO_4_5V &&
@@ -1784,20 +1763,6 @@ static void max77705_muic_detect_dev(struct max77705_muic_data *muic_data, int i
 			pr_info("%s vbadc irq(%d), return\n",
 					__func__, muic_data->irq_vbadc);
 			return;
-		}
-	}
-
-	if (irq == muic_data->irq_fakvb) {
-		pr_info("%s fake vbus status : %s\n", __func__, fakvb? "enable":"disable");
-		if (fakvb) {
-#ifdef CONFIG_USB_NOTIFY_PROC_LOG
-			event = NOTIFY_EXTRA_USBKILLER;
-			store_usblog_notify(NOTIFY_EXTRA, (void *)&event, NULL);
-#endif
-#if defined(CONFIG_USB_HW_PARAM)
-			if (o_notify)
-				inc_hw_param(o_notify, USB_CCIC_USB_KILLER_COUNT);
-#endif
 		}
 	}
 
@@ -2202,9 +2167,6 @@ static int max77705_muic_irq_init(struct max77705_muic_data *muic_data)
 		muic_data->irq_chgtyp = irq_base + MAX77705_USBC_IRQ_CHGT_INT;
 		REQUEST_IRQ(muic_data->irq_chgtyp, muic_data, "muic-chgtyp");
 
-		muic_data->irq_fakvb = irq_base + MAX77705_USBC_IRQ_FAKVB_INT;
-		REQUEST_IRQ(muic_data->irq_fakvb, muic_data, "muic-fakvb");
-
 		muic_data->irq_dcdtmo = irq_base + MAX77705_USBC_IRQ_DCD_INT;
 		REQUEST_IRQ(muic_data->irq_dcdtmo, muic_data, "muic-dcdtmo");
 
@@ -2215,11 +2177,11 @@ static int max77705_muic_irq_init(struct max77705_muic_data *muic_data)
 		REQUEST_IRQ(muic_data->irq_vbusdet, muic_data, "muic-vbusdet");
 	}
 
-	pr_info("%s:%s uiadc(%d), chgtyp(%d), fakvb(%d), dcdtmo(%d), vbadc(%d), vbusdet(%d)\n",
+	pr_info("%s:%s uiadc(%d), chgtyp(%d), dcdtmo(%d), vbadc(%d), vbusdet(%d)\n",
 			MUIC_DEV_NAME, __func__,
 			muic_data->irq_uiadc, muic_data->irq_chgtyp,
-			muic_data->irq_fakvb, muic_data->irq_dcdtmo,
-			muic_data->irq_vbadc, muic_data->irq_vbusdet);
+			muic_data->irq_dcdtmo, muic_data->irq_vbadc,
+			muic_data->irq_vbusdet);
 	return ret;
 }
 
@@ -2239,7 +2201,6 @@ static void max77705_muic_free_irqs(struct max77705_muic_data *muic_data)
 	/* free MUIC IRQ */
 	FREE_IRQ(muic_data->irq_uiadc, muic_data, "muic-uiadc");
 	FREE_IRQ(muic_data->irq_chgtyp, muic_data, "muic-chgtyp");
-	FREE_IRQ(muic_data->irq_fakvb, muic_data, "muic-fakvb");
 	FREE_IRQ(muic_data->irq_dcdtmo, muic_data, "muic-dcdtmo");
 	FREE_IRQ(muic_data->irq_vbadc, muic_data, "muic-vbadc");
 	FREE_IRQ(muic_data->irq_vbusdet, muic_data, "muic-vbusdet");
@@ -2646,6 +2607,8 @@ void max77705_muic_shutdown(struct max77705_usbc_platform_data *usbc_data)
 		pr_err("%s:%s no drvdata\n", MUIC_DEV_NAME, __func__);
 		goto out;
 	}
+
+	max77705_muic_free_irqs(muic_data);
 
 	com_to_open(muic_data);
 

@@ -66,9 +66,6 @@
 #include <linux/ccic/max77705_debug.h>
 #endif
 #include "../battery_v2/include/sec_charging_common.h"
-#ifdef MAX77705_SYS_FW_UPDATE
-#include <linux/spu-verify.h>
-#endif
 #include <linux/string.h>
 
 static enum ccic_sysfs_property max77705_sysfs_properties[] = {
@@ -695,26 +692,6 @@ static int max77705_dr_set(const struct typec_capability *cap, enum typec_data_r
 	else if (usbpd_data->typec_data_role == role)
 		return -EPERM;
 
-	reinit_completion(&usbpd_data->typec_reverse_completion);
-	if (role == TYPEC_DEVICE) {
-		msg_maxim("try reversing, from DFP to UFP");
-		usbpd_data->typec_try_state_change = TRY_ROLE_SWAP_DR;
-		max77705_data_role_change(usbpd_data, TYPE_C_ATTACH_UFP);
-	} else if (role == TYPEC_HOST) {
-		msg_maxim("try reversing, from UFP to DFP");
-		usbpd_data->typec_try_state_change = TRY_ROLE_SWAP_DR;
-		max77705_data_role_change(usbpd_data, TYPE_C_ATTACH_DFP);
-	} else {
-		msg_maxim("invalid typec_role");
-		return -EIO;
-	}
-
-	if (!wait_for_completion_timeout(&usbpd_data->typec_reverse_completion,
-				msecs_to_jiffies(TRY_ROLE_SWAP_WAIT_MS))) {
-		usbpd_data->typec_try_state_change = TRY_ROLE_SWAP_NONE;
-		return -ETIMEDOUT;
-	}
-
 	return 0;
 }
 
@@ -733,27 +710,6 @@ static int max77705_pr_set(const struct typec_capability *cap, enum typec_role r
 		return -EPERM;
 	else if (usbpd_data->typec_power_role == role)
 		return -EPERM;
-
-	reinit_completion(&usbpd_data->typec_reverse_completion);
-	if (role == TYPEC_SINK) {
-		msg_maxim("try reversing, from Source to Sink");
-		usbpd_data->typec_try_state_change = TRY_ROLE_SWAP_PR;
-		max77705_power_role_change(usbpd_data, TYPE_C_ATTACH_SNK);
-	} else if (role == TYPEC_SOURCE) {
-		msg_maxim("try reversing, from Sink to Source");
-		usbpd_data->typec_try_state_change = TRY_ROLE_SWAP_PR;
-		max77705_power_role_change(usbpd_data, TYPE_C_ATTACH_SRC);
-	} else {
-		msg_maxim("invalid typec_role");
-		return -EIO;
-	}
-
-	if (!wait_for_completion_timeout(&usbpd_data->typec_reverse_completion,
-				msecs_to_jiffies(TRY_ROLE_SWAP_WAIT_MS))) {
-		usbpd_data->typec_try_state_change = TRY_ROLE_SWAP_NONE;
-		if (usbpd_data->typec_power_role != role)
-			return -ETIMEDOUT;
-	}
 
 	return 0;
 }
@@ -817,111 +773,11 @@ int max77705_get_pd_support(struct max77705_usbc_platform_data *usbc_data)
 }
 #endif
 
+/* Firmware images for this chip are not available: refuse to flash any */
 static int max77705_firmware_update_sys(struct max77705_usbc_platform_data *data, int fw_dir)
 {
-	struct max77705_usbc_platform_data *usbc_data = data;
-	unsigned char *fw_data;
-	max77705_fw_header *fw_header;
-	struct file *fp;
-	mm_segment_t old_fs;
-	long fw_size, nread;
-	int ret = 0;
-	const u8 *fw_bin;
-	int fw_bin_len;
-	u8 pmic_rev = 0;/* pmic Rev */
-	u8 fw_enable = 0;
-	struct pdic_fw_update fwup[3] = {
-		{"BUILT_IN", "", 0, 1},
-		{"UMS", MAXIM_DEFAULT_FW, 0, 1},
-		{"SPU", MAXIM_SPU_FW, SPU_METADATA_SIZE(PDIC), 0}
-	};
-
-	if (!usbc_data) {
-		msg_maxim("usbc_data is null!!");
-		return -ENODEV;
-	}
-
-	switch (fw_dir) {
-	case UMS:
-	case SPU:
-		pmic_rev = usbc_data->max77705->pmic_rev;
-		old_fs = get_fs();
-		set_fs(KERNEL_DS);
-		break;
-	case BUILT_IN:
-		max77705_usbc_fw_setting(usbc_data->max77705, fwup[fw_dir].enforce_do);
-		return 0;
-	default:
-		return -EINVAL;
-	}
-
-	fp = filp_open(fwup[fw_dir].path, O_RDONLY, S_IRUSR);
-	if (IS_ERR(fp)) {
-		msg_maxim("failed to open fw file.");
-		ret = PTR_ERR(fp);
-		set_fs(old_fs);
-		return ret;
-	}
-
-	fw_size = fp->f_path.dentry->d_inode->i_size;
-	if (fw_size > 0) {
-		fw_data = kzalloc(fw_size, GFP_KERNEL);
-		if (!fw_data) {
-			msg_maxim("Failed to allocate memory");
-			ret = -ENOMEM;
-			goto out;
-		}
-		nread = vfs_read(fp, (char __user *)fw_data, fw_size, &fp->f_pos);
-
-		msg_maxim("start, file path %d, size %ld Bytes",
-			fw_dir, fw_size);
-
-		if (nread != fw_size) {
-			msg_maxim("failed to read firmware file, nread %ld Bytes",
-					nread);
-			ret = -EIO;
-		} else {
-			fw_bin_len = fw_size - fwup[fw_dir].fwsize_offset;
-			if (fw_dir == SPU) {
-				ret = spu_firmware_signature_verify( "PDIC" , fw_data, fw_size);
-				if (ret != fw_bin_len)
-					goto out_free;
-			}
-
-			fw_bin = fw_data;
-			fw_header = (max77705_fw_header *)fw_bin;
-			max77705_read_reg(usbc_data->muic,
-					REG_UIC_FW_REV, &usbc_data->FW_Revision);
-			max77705_read_reg(usbc_data->muic,
-					REG_UIC_FW_MINOR, &usbc_data->FW_Minor_Revision);
-			usbc_data->FW_Minor_Revision &= MINOR_VERSION_MASK;
-			msg_maxim("chip %02X.%02X, fw %02X.%02X",
-					usbc_data->FW_Revision, usbc_data->FW_Minor_Revision,
-					fw_header->major, fw_header->minor);
-			switch (pmic_rev) {
-			case MAX77705_PASS4:
-			case MAX77705_PASS5:
-				fw_enable = 1;
-				break;
-			default:
-				msg_maxim("FAILED F/W via SYS and PMIC_REVISION isn't valid");
-				break;
-			};
-
-			if (fw_enable)
-				ret = max77705_usbc_fw_update(usbc_data->max77705, fw_bin, fw_bin_len, fwup[fw_dir].enforce_do);
-			else
-				msg_maxim("FAILED F/W MISMATCH pmic_rev : 0x%x, fw_header->major : 0x%x",
-						pmic_rev, fw_header->major);
-		}
-out_free:
-		kfree(fw_data);
-	}
-
-out:
-	filp_close(fp, NULL);
-	set_fs(old_fs);
-	return ret;
+	msg_maxim("CCIC firmware update disabled (fw_dir %d)", fw_dir);
+	return -EPERM;
 }
 
 #endif
@@ -1147,6 +1003,15 @@ void max77705_request_selftest_read(struct max77705_usbc_platform_data *usbpd_da
 	init_usbc_cmd_data(&write_data);
 	write_data.opcode = OPCODE_READ_SELFTEST;
 	write_data.write_length = 0x1;
+	write_data.write_data[0] = 0x0;
+	max77705_usbc_opcode_write(usbpd_data, &write_data);
+
+	msleep(500);
+	/* the reply to the start command has completed it already */
+	reinit_completion(&usbpd_data->ccic_sysfs_completion);
+	init_usbc_cmd_data(&write_data);
+	write_data.opcode = OPCODE_READ_SELFTEST;
+	write_data.write_length = 0x1;
 	write_data.write_data[0] = 0x1;
 	write_data.read_length = 0x3;
 	max77705_usbc_opcode_write(usbpd_data, &write_data);
@@ -1226,13 +1091,8 @@ static int max77705_sysfs_get_local_prop(struct _ccic_data_t *pccic_data,
 				cur_major, cur_minor);
 		break;
 	case CCIC_SYSFS_PROP_SRC_VERSION:
-		if (usbpd_data->max77705->pmic_rev == MAX77705_PASS5) {
-			src_major = BOOT_FLASH_FW_PASS2[4];
-			src_minor = BOOT_FLASH_FW_PASS2[5] & MINOR_VERSION_MASK;
-		} else {
-			src_major = 0xFF;
-			src_minor = 0xFF;
-		}
+		src_major = 0xFF;
+		src_minor = 0xFF;
 		retval = sprintf(buf, "%02X.%02X\n", src_major, src_minor);
 		msg_maxim("usb: CCIC_SYSFS_PROP_SRC_VERSION : %02X.%02X",
 				src_major, src_minor);
@@ -2156,18 +2016,6 @@ static void max77705_irq_execute(struct max77705_usbc_platform_data *usbc_data,
 	case OPCODE_GET_SRCCAP:
 		max77705_pdo_list(usbc_data, data);
 		break;
-	case OPCODE_SRCCAP_REQUEST:
-		/*
-		 * If response of Source_Capablities message is SinkTxNg(0xFE) or Not in Ready State(0xFF)
-		 * It means that the message can not be sent to Port Partner.
-		 * After Attaching Rp 3.0A, send again the message.
-		 */
-		if (data[1] == 0xfe || data[1] == 0xff){
-			usbc_data->srcccap_request_retry = true;
-			pr_info("%s : srcccap_request_retry is set\n", __func__);
-		}
-		max77705_response_pdo_request(usbc_data, data);
-		break;
 #if defined(CONFIG_PDIC_PD30)
 	case OPCODE_APDO_SRCCAP_REQUEST:
 		max77705_response_apdo_request(usbc_data, data);
@@ -2294,9 +2142,6 @@ static void max77705_irq_execute(struct max77705_usbc_platform_data *usbc_data,
 			break;
 		};
 		break;
-	case OPCODE_SET_ALTERNATEMODE:
-		usbc_data->max77705->set_altmode = 1;
-		break;
 	case OPCODE_READ_SELFTEST:
 		max77705_response_selftest_read(usbc_data, data);
 		break;
@@ -2386,19 +2231,6 @@ void max77705_usbc_dequeue_queue(struct max77705_usbc_platform_data *usbc_data)
 		cmd_data.val);
 }
 
-#if !defined (MAX77705_GRL_ENABLE)
-static void max77705_usbc_clear_fw_queue(struct max77705_usbc_platform_data *usbc_data)
-{
-	usbc_cmd_data write_data;
-
-	msg_maxim("called");
-
-	init_usbc_cmd_data(&write_data);
-	write_data.opcode = OPCODE_FW_OPCODE_CLEAR;
-	max77705_usbc_opcode_write(usbc_data, &write_data);
-}
-#endif
-
 void max77705_usbc_clear_queue(struct max77705_usbc_platform_data *usbc_data)
 {
 	usbc_cmd_data cmd_data;
@@ -2418,10 +2250,10 @@ void max77705_usbc_clear_queue(struct max77705_usbc_platform_data *usbc_data)
 	usbc_data->opcode_stamp = 0;
 	msg_maxim("OUT");
 	mutex_unlock(&usbc_data->op_lock);
-#if !defined (MAX77705_GRL_ENABLE)
-	/* also clear fw opcode queue to sync with driver */
-	max77705_usbc_clear_fw_queue(usbc_data);
-#endif
+	/*
+	 * No OPCODE_FW_OPCODE_CLEAR: the lykanlte CCIC FW takes 0x70 as the GRL
+	 * command and cuts the system power ~1.5 s later when on battery.
+	 */
 }
 
 static void max77705_usbc_cmd_run(struct max77705_usbc_platform_data *usbc_data)
@@ -2849,20 +2681,11 @@ void max77705_usbc_check_sysmsg(struct max77705_usbc_platform_data *usbc_data, u
 	case SYSERROR_BOOT_WDT:
 		usbc_data->watchdog_count++;
 		msg_maxim("SYSERROR_BOOT_WDT: %d", usbc_data->watchdog_count);
-		/*Turn off Vbus*/
-		if (usbc_data->cc_data->current_pr == SRC)
-			max77705_vbus_turn_on_ctrl(usbc_data, OFF, false);
 		max77705_usbc_mask_irq(usbc_data);
-		/*Reset USBC Block*/
-		max77705_reset_ic(usbc_data);
 		max77705_write_reg(usbc_data->muic, REG_UIC_INT_M, REG_UIC_INT_M_INIT);
 		max77705_write_reg(usbc_data->muic, REG_CC_INT_M, REG_CC_INT_M_INIT);
 		max77705_write_reg(usbc_data->muic, REG_PD_INT_M, REG_PD_INT_M_INIT);
 		max77705_write_reg(usbc_data->muic, REG_VDM_INT_M, REG_VDM_INT_M_INIT);
-		/* clear UIC_INT to prevent infinite sysmsg irq*/
-	        g_usbc_data->max77705->enable_nested_irq = 1;
-		max77705_read_reg(usbc_data->muic, MAX77705_USBC_REG_UIC_INT, &interrupt);
-		g_usbc_data->max77705->usbc_irq = interrupt & 0xBF; //clear the USBC SYSTEM IRQ
 		max77705_usbc_clear_queue(usbc_data);
 		usbc_data->is_first_booting = 1;
 		max77705_init_opcode(usbc_data, 1);
@@ -2982,6 +2805,10 @@ void max77705_usbc_check_sysmsg(struct max77705_usbc_platform_data *usbc_data, u
 		max77705_usbc_opcode_write(usbc_data, &cmd_data);
 //		max77705_set_forcetrimi(usbc_data);
 
+		break;
+#else
+	case SYSMSG_SET_GRL:
+		msg_maxim("SYSMSG_SET_GRL ignored");
 		break;
 #endif
 	case SYSMSG_CCx_5V_SHORT:
@@ -3253,24 +3080,6 @@ static irqreturn_t max77705_vdm_attention_irq(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
-static irqreturn_t max77705_vir_altmode_irq(int irq, void *data)
-{
-	struct max77705_usbc_platform_data *usbc_data = data;
-
-	msg_maxim("max77705_vir_altmode_irq");
-
-	if (usbc_data->shut_down) {
-		msg_maxim("%s doing shutdown. skip set alternate mode", __func__);
-		goto skip;
-	}
-
-	max77705_set_enable_alternate_mode
-		(usbc_data->set_altmode);
-
-skip:
-	return IRQ_HANDLED;
-}
-
 int max77705_init_irq_handler(struct max77705_usbc_platform_data *usbc_data)
 {
 	int ret = 0;
@@ -3382,18 +3191,6 @@ int max77705_init_irq_handler(struct max77705_usbc_platform_data *usbc_data)
 			   NULL, max77705_vdm_attention_irq,
 			   0,
 			   "usbc-vdm6-irq", usbc_data);
-		if (ret) {
-			pr_err("%s: Failed to Request IRQ (%d)\n", __func__, ret);
-			return ret;
-		}
-	}
-
-	usbc_data->irq_vir0 = usbc_data->irq_base + MAX77705_VIR_IRQ_ALTERROR_INT;
-	if (usbc_data->irq_vir0) {
-		ret = request_threaded_irq(usbc_data->irq_vir0,
-			   NULL, max77705_vir_altmode_irq,
-			   0,
-			   "usbc-vir0-irq", usbc_data);
 		if (ret) {
 			pr_err("%s: Failed to Request IRQ (%d)\n", __func__, ret);
 			return ret;
@@ -3888,7 +3685,7 @@ static int max77705_usbc_probe(struct platform_device *pdev)
 	init_completion(&usbc_data->ccic_sysfs_completion);
 	init_completion(&usbc_data->psrdy_wait);
 	init_waitqueue_head(&usbc_data->host_turn_on_wait_q);
-	usbc_data->host_turn_on_wait_time = 20;
+	usbc_data->host_turn_on_wait_time = 3;
 	usbc_data->op_wait_queue = create_singlethread_workqueue("op_wait");
 	if (usbc_data->op_wait_queue == NULL)
 		return -ENOMEM;
@@ -3979,9 +3776,6 @@ static int max77705_usbc_probe(struct platform_device *pdev)
 	max77705->cc_booting_complete = 1;
 	max77705_usbc_umask_irq(usbc_data);
 	init_waitqueue_head(&usbc_data->device_add_wait_q);
-
-	usbc_data->cc_open_req = 1;
-	pdic_manual_ccopen_request(0);
 
 	msg_maxim("probing Complete..");
 	return 0;
@@ -4095,7 +3889,6 @@ static void max77705_usbc_shutdown(struct platform_device *pdev)
 		platform_get_drvdata(pdev);
 	struct device_node *np;
 	int gpio_dp_sw_oe;
-	u8 uic_int = 0;
 
 	msg_maxim("max77705 usbc driver shutdown++++");
 	if (!usbc_data->muic) {
@@ -4111,25 +3904,16 @@ static void max77705_usbc_shutdown(struct platform_device *pdev)
 	max77705_write_reg(usbc_data->muic, REG_UIC_INT_M, 0xFF);
 	max77705_write_reg(usbc_data->muic, REG_VDM_INT_M, 0xFF);
 
-	/* send the reset command */
-	if (usbc_data->current_connstat == WATER)
-		msg_maxim("no call the reset function(WATER STATE)");
-	else if (usbc_data->cur_rid != RID_OPEN && usbc_data->cur_rid != RID_UNDEFINED)
-		msg_maxim("no call the reset function(RID)");
-	else {
-		max77705_reset_ic(usbc_data);
-		if (usbc_data->dp_is_connect) {
-			pr_info("aux_sw_oe pin set to high\n");
-			np = of_find_node_by_name(NULL, "qcom,dp_display");
-			gpio_dp_sw_oe = of_get_named_gpio(np, "qcom,aux-en-gpio", 0);
-			gpio_direction_output(gpio_dp_sw_oe, 1);
-		}
-		max77705_write_reg(usbc_data->muic, REG_PD_INT_M, 0xFF);
-		max77705_write_reg(usbc_data->muic, REG_CC_INT_M, 0xFF);
-		max77705_write_reg(usbc_data->muic, REG_UIC_INT_M, 0xFF);
-		max77705_write_reg(usbc_data->muic, REG_VDM_INT_M, 0xFF);
-		max77705_read_reg(usbc_data->muic,
-				MAX77705_USBC_REG_UIC_INT, &uic_int);
+	/*
+	 * No CCIC reset on lykanlte: it drops SYS whenever the battery carries
+	 * the load (no VBUS, or above the CHGIN limit set at charger shutdown),
+	 * so the reboot or power off ends in an SMPL power loss.
+	 */
+	if (usbc_data->dp_is_connect) {
+		pr_info("aux_sw_oe pin set to high\n");
+		np = of_find_node_by_name(NULL, "qcom,dp_display");
+		gpio_dp_sw_oe = of_get_named_gpio(np, "qcom,aux-en-gpio", 0);
+		gpio_direction_output(gpio_dp_sw_oe, 1);
 	}
 	msg_maxim("max77705 usbc driver shutdown----");
 }

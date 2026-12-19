@@ -22,17 +22,6 @@
 #include <linux/muic/muic.h>
 #include <linux/muic/max77705-muic.h>
 #include <linux/ccic/max77705_usbc.h>
-#include <linux/ccic/max77705_pass3.h>
-#include <linux/ccic/max77705_pass4.h>
-#if defined(CONFIG_SEC_BLOOMXQ_PROJECT)
-#include <linux/ccic/max77705C_pass2_PID07.h>
-#elif defined(CONFIG_SEC_F2Q_PROJECT) || defined(CONFIG_SEC_GTS7XL_PROJECT) ||	\
-	 defined(CONFIG_SEC_GTS7L_PROJECT) || defined(CONFIG_SEC_VICTORY_PROJECT)
-#include <linux/ccic/max77705C_pass2_PID05.h>
-#else
-#include <linux/ccic/max77705C_pass2_PID03.h>
-#endif
-#include <linux/ccic/max77705_extra.h>
 
 #include <linux/usb_notify.h>
 #if defined(CONFIG_OF)
@@ -977,33 +966,11 @@ out:
 }
 EXPORT_SYMBOL_GPL(max77705_usbc_fw_update);
 
+/* Built-in images are for other devices: never flash them into this chip */
 void max77705_usbc_fw_setting(struct max77705_dev *max77705, int enforce_do)
 {
-	if (max77705->pdata->extra_fw_enable) {
-                max77705_usbc_fw_update(max77705, BOOT_FLASH_FW_EXTRA, ARRAY_SIZE(BOOT_FLASH_FW_EXTRA), enforce_do);
-		pr_info("%s: extra fw update\n", __func__);
-                return;
-        }
-	switch (max77705->pmic_rev) {
-	case MAX77705_PASS1:
-		pr_info("[MAX77705] Doesn't update the MAX77705_PASS1\n");
-		break;
-	case MAX77705_PASS2:
-		max77705_usbc_fw_update(max77705, BOOT_FLASH_FW_PASS2, ARRAY_SIZE(BOOT_FLASH_FW_PASS2), enforce_do);
-		break;
-	case MAX77705_PASS3:
-		max77705_usbc_fw_update(max77705, BOOT_FLASH_FW_PASS3,  ARRAY_SIZE(BOOT_FLASH_FW_PASS3), enforce_do);
-		break;
-	case MAX77705_PASS4:
-		max77705_usbc_fw_update(max77705, BOOT_FLASH_FW_PASS4,  ARRAY_SIZE(BOOT_FLASH_FW_PASS4), enforce_do);
-		break;
-	case MAX77705_PASS5:
-		max77705_usbc_fw_update(max77705, BOOT_FLASH_FW_PASS2,  ARRAY_SIZE(BOOT_FLASH_FW_PASS2), enforce_do);
-		break;
-	default:
-		pr_info("[MAX77705] FAIL F/W ON BOOTING TIME and PMIC_REVISION isn't valid\n");
-		break;
-	};
+	pr_info("[MAX77705] built-in CCIC firmware update disabled (pmic_rev %d)\n",
+		max77705->pmic_rev);
 }
 EXPORT_SYMBOL_GPL(max77705_usbc_fw_setting);
 #endif
@@ -1015,6 +982,9 @@ static u8 max77705_revision_check(u8 pmic_id, u8 pmic_rev) {
 		    max77705_revision[i].rev  == pmic_rev)
 			logical_id = max77705_revision[i].logical_id;
 	}
+	if (!logical_id && pmic_rev >= MAX77705_PASS1 &&
+	    pmic_rev <= MAX77705_PASS3)
+		logical_id = pmic_rev;
 	return logical_id;
 }
 
@@ -1223,6 +1193,7 @@ static int max77705_resume(struct device *dev)
 
 	pr_info("%s:%s\n", MFD_DEV_NAME, __func__);
 	max77705->suspended =  false;
+	wake_up(&max77705->suspend_wait);
 
 	if (device_may_wakeup(dev))
 		disable_irq_wake(max77705->irq);

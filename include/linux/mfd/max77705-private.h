@@ -277,7 +277,9 @@ enum max77705_irq {
 
 	/* PMIC; Charger */
 	MAX77705_CHG_IRQ_BYP_I,
+#if 0
 	MAX77705_CHG_IRQ_BATP_I,
+#endif
 	MAX77705_CHG_IRQ_BAT_I,
 	MAX77705_CHG_IRQ_CHG_I,
 	MAX77705_CHG_IRQ_WCIN_I,
@@ -303,7 +305,6 @@ enum max77705_irq {
 	MAX77705_USBC_IRQ_VBUS_INT,
 	MAX77705_USBC_IRQ_VBADC_INT,
 	MAX77705_USBC_IRQ_DCD_INT,
-	MAX77705_USBC_IRQ_FAKVB_INT,
 	MAX77705_USBC_IRQ_CHGT_INT,
 	MAX77705_USBC_IRQ_UIDADC_INT,
 
@@ -394,6 +395,9 @@ struct max77705_dev {
 
 	void (*check_pdmsg)(void *data, u8 pdmsg);
 	void *usbc_data;
+
+	/* jiffies of the last PD Hard Reset seen as sink, 0 if none */
+	unsigned long snk_hardreset_jiffies;
 
 	struct max77705_platform_data *pdata;
 };

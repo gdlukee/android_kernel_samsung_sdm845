@@ -328,11 +328,11 @@ void max77705_notify_dr_status(struct max77705_usbc_platform_data *usbpd_data, u
 						CCIC_NOTIFY_DEV_USB, CCIC_NOTIFY_ID_USB,
 						0/*attach*/, USB_STATUS_NOTIFY_DETACH/*drp*/, 0);
 				usbpd_data->is_host = HOST_OFF;
-			}
-			if (!dwc3_msm_is_suspended()) {
-				timeleft = wait_for_completion_interruptible_timeout(&usbpd_data->suspend_wait,
-					msecs_to_jiffies(USB_PHY_SUSPEND_WAIT_MS));
-				msg_maxim("%s suspend_wait timeleft = %d\n", __func__, timeleft);
+				if (!dwc3_msm_is_suspended()) {
+					timeleft = wait_for_completion_interruptible_timeout(&usbpd_data->suspend_wait,
+						msecs_to_jiffies(USB_PHY_SUSPEND_WAIT_MS));
+					msg_maxim("%s suspend_wait timeleft = %d\n", __func__, timeleft);
+				}
 			}
 			if (usbpd_data->is_client == CLIENT_OFF) {
 				usbpd_data->is_client = CLIENT_ON;
@@ -355,11 +355,11 @@ void max77705_notify_dr_status(struct max77705_usbc_platform_data *usbpd_data, u
 					CCIC_NOTIFY_DEV_USB, CCIC_NOTIFY_ID_USB,
 					0/*attach*/, USB_STATUS_NOTIFY_DETACH/*drp*/, 0);
 				usbpd_data->is_client = CLIENT_OFF;
-			}
-			if (!dwc3_msm_is_suspended()) {
-				timeleft = wait_for_completion_interruptible_timeout(&usbpd_data->suspend_wait,
-					msecs_to_jiffies(USB_PHY_SUSPEND_WAIT_MS));
-				msg_maxim("%s suspend_wait timeleft = %d\n", __func__, timeleft);
+				if (!dwc3_msm_is_suspended()) {
+					timeleft = wait_for_completion_interruptible_timeout(&usbpd_data->suspend_wait,
+						msecs_to_jiffies(USB_PHY_SUSPEND_WAIT_MS));
+					msg_maxim("%s suspend_wait timeleft = %d\n", __func__, timeleft);
+				}
 			}
 			if (usbpd_data->is_host == HOST_OFF) {
 				usbpd_data->is_host = HOST_ON;
@@ -595,7 +595,7 @@ static irqreturn_t max77705_ccistat_irq(int irq, void *data)
 			value.opcode = OPCODE_SRCCAP_REQUEST;
 			value.write_data[0] = pd_noti.sink_status.selected_pdo_num;
 			value.write_length = 1;
-			value.read_length = 1;
+			value.read_length = 0;
 			value.is_uvdm = 0;
 			max77705_usbc_opcode_write(usbc_data, &value);
 			pr_info("%s : OPCODE(0x%02x) W_LENGTH(%d) R_LENGTH(%d) NUM(%d)\n",

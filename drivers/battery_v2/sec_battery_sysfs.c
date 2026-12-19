@@ -14,7 +14,6 @@
 #include "include/sec_charging_common.h"
 
 #include <linux/sec_param.h>
-#include <linux/sec_debug.h>
 
 static struct device_attribute sec_battery_attrs[] = {
 	SEC_BATTERY_ATTR(batt_reset_soc),

@@ -14,7 +14,6 @@
 #include "include/sec_battery_dt.h"
 
 #include <linux/sec_param.h>
-#include <linux/sec_debug.h>
 
 #if defined(CONFIG_CCIC_MAX77705)
 #include <linux/ccic/max77705_usbc.h>
@@ -64,6 +63,7 @@ static enum power_supply_property sec_battery_props[] = {
 	POWER_SUPPLY_PROP_CHARGE_OTG_CONTROL,
 	POWER_SUPPLY_PROP_CHARGE_UNO_CONTROL,
 	POWER_SUPPLY_PROP_CHARGE_COUNTER,
+	POWER_SUPPLY_PROP_INPUT_SUSPEND,
 };
 
 static enum power_supply_property sec_power_props[] = {
@@ -4397,7 +4397,6 @@ void sec_bat_get_battery_info(struct sec_battery_info *battery)
 	);
 
 	pr_info("%s", str);
-	battery_last_dcvs(battery->capacity, battery->voltage_avg, battery->temperature, battery->current_avg);
 }
 
 static void sec_bat_polling_work(struct work_struct *work)
@@ -7103,6 +7102,18 @@ static int sec_bat_set_property(struct power_supply *psy,
 		psy_do_property(battery->pdata->charger_name, set,
 				POWER_SUPPLY_PROP_CHARGE_UNO_CONTROL, value);
 		break;
+	case POWER_SUPPLY_PROP_INPUT_SUSPEND:
+		/* Same as batt_slate_mode: charger buck off, run from the battery */
+		battery->slate_mode = val->intval ? SB_SLATE_NORMAL : SB_SLATE_NONE;
+		sec_bat_set_current_event(battery,
+			val->intval ? SEC_BAT_CURRENT_EVENT_SLATE : 0,
+			SEC_BAT_CURRENT_EVENT_SLATE);
+		dev_info(battery->dev, "%s: input suspend %s\n", __func__,
+			val->intval ? "on" : "off");
+		__pm_stay_awake(battery->cable_wake_lock);
+		queue_delayed_work(battery->monitor_wqueue,
+				   &battery->cable_work, 0);
+		break;
 #if defined(CONFIG_UPDATE_BATTERY_DATA)
 	case POWER_SUPPLY_PROP_POWER_DESIGN:
 		sec_bat_parse_dt(battery->dev, battery);
@@ -7576,6 +7587,9 @@ static int sec_bat_get_property(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_CHARGE_COUNTER:
 		val->intval = battery->charge_counter;
+		break;
+	case POWER_SUPPLY_PROP_INPUT_SUSPEND:
+		val->intval = is_slate_mode(battery);
 		break;
 	case POWER_SUPPLY_PROP_MAX ... POWER_SUPPLY_EXT_PROP_MAX:
 		switch (ext_psp) {
@@ -9627,6 +9641,12 @@ static void sec_bat_init_chg_work(struct work_struct *work)
 	}
 }
 
+static int sec_bat_property_is_writeable(struct power_supply *psy,
+					 enum power_supply_property psp)
+{
+	return psp == POWER_SUPPLY_PROP_INPUT_SUSPEND;
+}
+
 static const struct power_supply_desc battery_power_supply_desc = {
 	.name = "battery",
 	.type = POWER_SUPPLY_TYPE_BATTERY,
@@ -9634,6 +9654,7 @@ static const struct power_supply_desc battery_power_supply_desc = {
 	.num_properties = ARRAY_SIZE(sec_battery_props),
 	.get_property = sec_bat_get_property,
 	.set_property = sec_bat_set_property,
+	.property_is_writeable = sec_bat_property_is_writeable,
 };
 
 static const struct power_supply_desc usb_power_supply_desc = {

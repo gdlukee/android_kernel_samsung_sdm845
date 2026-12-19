@@ -211,13 +211,13 @@ static int max77705_fg_read_vcell(struct max77705_fuelgauge_data *fuelgauge)
 		max77705_fg_fuelalert_init(fuelgauge,
 					   fuelgauge->pdata->fuel_alert_soc);
 		pr_info("%s : Recoverd from SW V EMPTY Activation\n", __func__);
-#if defined(CONFIG_BATTERY_CISD)
-		if (fuelgauge->valert_count_flag) {
-			pr_info("%s : Vcell(%d) release CISD VALERT COUNT check\n", __func__, vcell);
-			fuelgauge->valert_count_flag = false;
-		}
-#endif
 	}
+#if defined(CONFIG_BATTERY_CISD)
+	if (vcell >= 3100 && fuelgauge->valert_count_flag) {
+		pr_info("%s : Vcell(%d) release CISD VALERT COUNT check\n", __func__, vcell);
+		fuelgauge->valert_count_flag = false;
+	}
+#endif
 
 	return vcell;
 }
@@ -942,8 +942,6 @@ int max77705_fg_reset_soc(struct max77705_fuelgauge_data *fuelgauge)
 	msleep(250);
 	max77705_write_word(fuelgauge->i2c, FULLCAP_REG,
 			    fuelgauge->battery_data->Capacity);
-	max77705_write_word(fuelgauge->i2c, FULLCAP_REP_REG,
-			    fuelgauge->battery_data->Capacity);
 	msleep(500);
 
 	pr_info
@@ -1247,6 +1245,9 @@ static int max77705_get_fuelgauge_soc(struct max77705_fuelgauge_data *fuelgauge)
 	if (fuelgauge->info.is_first_check)
 		fuelgauge->info.is_first_check = false;
 
+	if ((fg_vcell < 3400) && (avg_current < 0) && (fg_soc <= 10))
+		fg_soc = 0;
+
 	fuelgauge->info.soc = fg_soc;
 
 	pr_debug("%s: soc(%d)\n", __func__, fuelgauge->info.soc);
@@ -1285,14 +1286,6 @@ bool max77705_fg_init(struct max77705_fuelgauge_data *fuelgauge)
 
 	fuelgauge->info.fullcap_check_interval = ts.tv_sec;
 	fuelgauge->info.is_first_check = true;
-
-	if (max77705_bulk_read(fuelgauge->i2c, CONFIG2_REG, 2, data) < 0) {
-		pr_err("%s: Failed to read CONFIG2_REG\n", __func__);
-	} else if ((data[0] & 0x0F) != 0x05) {
-		data[0] &= ~0x2F;
-		data[0] |= (0x5 & 0xF); /* ISysNCurr: 11.25 */
-		max77705_bulk_write(fuelgauge->i2c, CONFIG2_REG, 2, data);
-	}
 
 	if (fuelgauge->pdata->jig_gpio) {
 		int ret;
@@ -1419,8 +1412,10 @@ void max77705_fg_fuelalert_set(struct max77705_fuelgauge_data *fuelgauge,
 		pr_info("%s: Battery Voltage is Very Low!! V EMPTY(%d)\n",
 			__func__, fuelgauge->vempty_mode);
 
-		if (fuelgauge->vempty_mode != VEMPTY_MODE_HW)
+		if (fuelgauge->vempty_mode == VEMPTY_MODE_SW ||
+		    fuelgauge->vempty_mode == VEMPTY_MODE_SW_VALERT) {
 			fuelgauge->vempty_mode = VEMPTY_MODE_SW_VALERT;
+		}
 #if defined(CONFIG_BATTERY_CISD)
 		else {
 			union power_supply_propval value;
@@ -1685,6 +1680,29 @@ static int max77705_lost_soc_get(struct max77705_fuelgauge_data *fuelgauge, int 
 		report_soc = 0;
 
 	return report_soc;
+}
+
+static void max77705_fg_check_qrtable(struct max77705_fuelgauge_data *fuelgauge)
+{
+	u16 data;
+
+	data = max77705_read_word(fuelgauge->i2c, QRTABLE20_REG);
+	if (data != fuelgauge->battery_data->QResidual20) {
+		if (max77705_write_word(fuelgauge->i2c, QRTABLE20_REG,
+					fuelgauge->battery_data->QResidual20) < 0)
+			pr_err("%s: Failed to write QRTABLE20\n", __func__);
+	}
+
+	data = max77705_read_word(fuelgauge->i2c, QRTABLE30_REG);
+	if (data != fuelgauge->battery_data->QResidual30) {
+		if (max77705_write_word(fuelgauge->i2c, QRTABLE30_REG,
+					fuelgauge->battery_data->QResidual30) < 0)
+			pr_err("%s: Failed to write QRTABLE30\n", __func__);
+	}
+
+	pr_debug("%s: QRTABLE20_REG(0x%04x), QRTABLE30_REG(0x%04x)\n", __func__,
+		fuelgauge->battery_data->QResidual20,
+		fuelgauge->battery_data->QResidual30);
 }
 
 #if defined(CONFIG_EN_OOPS)
@@ -2379,6 +2397,9 @@ static int max77705_fg_set_property(struct power_supply *psy,
 			}
 
 			max77705_fg_write_temp(fuelgauge, val->intval);
+			reg_data = max77705_read_word(fuelgauge->i2c, LEARN_CFG_REG);
+			if (reg_data & LEARNING_QRTABLE)
+				max77705_fg_check_qrtable(fuelgauge);
 			break;
 		}
 	case POWER_SUPPLY_PROP_TEMP_AMBIENT:

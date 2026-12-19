@@ -232,4 +232,17 @@ source "drivers/sensors/Kconfig"
 source "drivers/gpu/msm/Kconfig"
 
 source "drivers/energy_model/Kconfig"
+
+source "drivers/samsung/Kconfig"
+
+source "drivers/switch/Kconfig"
+
+source "drivers/staging/samsung/sec_notifier/Kconfig"
+
+source "drivers/muic/Kconfig"
+
+source "drivers/ccic/Kconfig"
+
+source "drivers/battery_v2/Kconfig"
+
 endmenu

@@ -408,6 +408,18 @@ void max77705_vdm_process_set_Dex_enter_mode_req(void *data)
 	max77705_usbc_opcode_push(usbpd_data, &write_data);
 }
 
+static bool max77705_dp_unsupported(void)
+{
+	struct device_node *np;
+	bool ret;
+
+	np = of_find_compatible_node(NULL, NULL, "maxim,max77705");
+	ret = of_property_read_bool(np, "samsung,dp-not-supported");
+	of_node_put(np);
+
+	return ret;
+}
+
 static int max77705_vdm_process_discover_svids(void *data, char *vdm_data, int len)
 {
 	struct max77705_usbc_platform_data *usbpd_data = data;
@@ -429,7 +441,10 @@ static int max77705_vdm_process_discover_svids(void *data, char *vdm_data, int l
 		memcpy(&svid, &vdm_data[8 + i * 2], 2);
 		if (svid == TypeC_DP_SUPPORT) {
 			msg_maxim("svid_%d : 0x%X", i, svid);
-			usbpd_data->SVID_DP = svid;
+			if (max77705_dp_unsupported())
+				msg_maxim("DP is not wired, stay in USB mode");
+			else
+				usbpd_data->SVID_DP = svid;
 			break;
 		}
 	}
@@ -524,7 +539,7 @@ static int max77705_vdm_process_discover_mode(void *data, char *vdm_data, int le
 			usbpd_data->send_enter_mode_req = 1;
 			max77705_vdm_process_set_Dex_enter_mode_req(usbpd_data);
 		}
-	} else {
+	} else if (!max77705_dp_unsupported()) {
 		max77705_vdm_process_set_DP_enter_mode_req(usbpd_data);
 	}
 
@@ -585,12 +600,6 @@ static int max77705_vdm_dp_select_pin(void *data, int multi)
 		else
 			msg_maxim("wrong pin assignment value");
 	}
-#if IS_ENABLED(CONFIG_ARCH_QCOM) && !defined(CONFIG_USB_ARCH_EXYNOS)
-	if (pin_sel == CCIC_NOTIFY_DP_PIN_C ||
-			pin_sel == CCIC_NOTIFY_DP_PIN_E ||
-			pin_sel == CCIC_NOTIFY_DP_PIN_A)
-		dwc3_restart_usb_host_mode_hs();
-#endif
 
 	return pin_sel;
 }

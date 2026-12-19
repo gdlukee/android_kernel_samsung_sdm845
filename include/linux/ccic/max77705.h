@@ -165,7 +165,6 @@
 #define BIT_VSAFE0V				BIT(3)
 #define BIT_AttachSrcErr		BIT(2)
 #define BIT_ConnStat			BIT(1)
-#define BIT_Altmode				BIT(0)
 
 /*
  * REG_PD_STATUS0
@@ -397,9 +396,7 @@ enum max77705_usbc_SYSMsg {
 	SYSMSG_CCx_5V_SHORT = 0x61,
 	SYSMSG_SBUx_GND_SHORT = 0x62,
 	SYSMSG_SBUx_5V_SHORT = 0x63,
-#ifdef MAX77705_GRL_ENABLE
 	SYSMSG_SET_GRL = 0x64,
-#endif
 	SYSMSG_PD_CCx_5V_SHORT = 0x65,
 	SYSMSG_PD_SBUx_5V_SHORT = 0x66,
 	SYSMSG_PD_SHORT_NONE = 0x67,

@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config DRV_SAMSUNG
+	bool "Samsung sec class/sysfs Feature"
+	help
+	  Creates the Samsung 'sec' device class used by Samsung drivers
+	  to expose their sysfs nodes.

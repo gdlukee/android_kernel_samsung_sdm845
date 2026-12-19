@@ -1034,7 +1034,7 @@ int manager_notifier_register(struct notifier_block *nb, notifier_fn_t notifier,
 		nb->notifier_call(nb, m_noti.id, &(m_noti));
 		alternate_mode_start_wait |= 0x100;
 #if !defined(CONFIG_SEC_DISPLAYPORT)
-		if (alternate_mode_start_wait == 0x101) {
+		if ((alternate_mode_start_wait & 0x101) == 0x101) {
 			pr_info("%s: USB & BATTERY driver is registered! Alternate mode Start!\n", __func__);
 #else
 		if (alternate_mode_start_wait == 0x111) {
@@ -1080,7 +1080,7 @@ int manager_notifier_register(struct notifier_block *nb, notifier_fn_t notifier,
 
 		alternate_mode_start_wait |= 0x1;
 #if !defined(CONFIG_SEC_DISPLAYPORT)
-		if (alternate_mode_start_wait == 0x101) {
+		if ((alternate_mode_start_wait & 0x101) == 0x101) {
 			pr_info("%s: USB & BATTERY driver is registered! Alternate mode Start!\n", __func__);
 #else
 		if (alternate_mode_start_wait == 0x111) {
@@ -1115,11 +1115,13 @@ int manager_notifier_register(struct notifier_block *nb, notifier_fn_t notifier,
 			}
 		}
 		alternate_mode_start_wait |= 0x10;
+#if defined(CONFIG_SEC_DISPLAYPORT)
 		if (alternate_mode_start_wait == 0x111) {
 			pr_info("%s: USB & DP & BATTERY driver is registered! Alternate mode Start!\n", __func__);
 			if (pccic_data && pccic_data->set_enable_alternate_mode)
 				pccic_data->set_enable_alternate_mode(ALTERNATE_MODE_READY | ALTERNATE_MODE_START);
 		}
+#endif
 		break;
 	default:
 		break;

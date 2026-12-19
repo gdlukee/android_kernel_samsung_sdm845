@@ -37,9 +37,7 @@
 #endif
 
 extern int dwc_msm_vbus_event(bool enable);
-extern void dwc3_max_speed_setting(int speed);
 
-extern void set_ncm_ready(bool ready);
 extern int dwc_msm_id_event(bool enable);
 extern int gadget_speed(void);
 
@@ -127,7 +125,6 @@ static int ccic_usb_handle_notification(struct notifier_block *nb,
 #if defined(CONFIG_REDRIVER) && defined(CONFIG_COMBO_REDRIVER_PS5169)
 		ps5169_config(USB_ONLY_MODE, 1);
 #endif
-		dwc3_max_speed_setting(usb_status.sub3);
 		send_otg_notify(o_notify, NOTIFY_EVENT_HOST, 1);
 		pdata->is_host = 1;
 		break;
@@ -139,7 +136,6 @@ static int ccic_usb_handle_notification(struct notifier_block *nb,
 #if defined(CONFIG_REDRIVER) && defined(CONFIG_COMBO_REDRIVER_PS5169)
 		ps5169_config(USB_ONLY_MODE, 0);
 #endif
-		dwc3_max_speed_setting(usb_status.sub3);
 		send_otg_notify(o_notify, NOTIFY_EVENT_VBUS, 1);
 		if (is_blocked(o_notify, NOTIFY_BLOCK_TYPE_CLIENT))
 			return -EPERM;
@@ -407,8 +403,6 @@ static int qcom_set_host(bool enable)
 static int qcom_set_peripheral(bool enable)
 {
 	dwc_msm_vbus_event(enable);
-	if(!enable)
-		set_ncm_ready(false);
 	return 0;
 }
 

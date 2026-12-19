@@ -122,7 +122,7 @@ void max77705_select_pdo(int num)
 		value.opcode = OPCODE_SRCCAP_REQUEST;
 		value.write_data[0] = temp;
 		value.write_length = 1;
-		value.read_length = 1;
+		value.read_length = 0;
 		max77705_usbc_opcode_write(pusbpd, &value);
 	}
 
@@ -398,14 +398,14 @@ void max77705_pd_retry_work(struct work_struct *work)
 		value.opcode = OPCODE_SRCCAP_REQUEST;
 		value.write_data[0] = num;
 		value.write_length = 1;
-		value.read_length = 1;
+		value.read_length = 0;
 		max77705_usbc_opcode_write(pusbpd, &value);
 	}
 #else
 	value.opcode = OPCODE_SRCCAP_REQUEST;
 	value.write_data[0] = num;
 	value.write_length = 1;
-	value.read_length = 1;
+	value.read_length = 0;
 	max77705_usbc_opcode_write(pusbpd, &value);
 #endif
 
@@ -569,6 +569,14 @@ void max77705_vbus_turn_on_ctrl(struct max77705_usbc_platform_data *usbc_data, b
 					pr_info("%s : turn off vbus because of blocked host\n",
 						__func__);
 				}
+			} else if (usbc_data->muic_data->fake_chgtyp == CHGTYP_DEDICATED_CHARGER) {
+				pr_info("%s : do not turn on VBUS because of USB Killer.\n",
+					__func__);
+#if defined(CONFIG_USB_HW_PARAM)
+				if (o_notify)
+					inc_hw_param(o_notify, USB_CCIC_USB_KILLER_COUNT);
+#endif
+				return;
 			}
 		}
 	// turn off
@@ -969,7 +977,6 @@ static void max77705_pd_check_pdmsg(struct max77705_usbc_platform_data *usbc_dat
 {
 	struct power_supply *psy_charger;
 	union power_supply_propval val;
-	usbc_cmd_data value;
 	/*int dr_swap, pr_swap, vcon_swap = 0; u8 value[2], rc = 0;*/
 	MAX77705_VDM_MSG_IRQ_STATUS_Type VDM_MSG_IRQ_State;
 #ifdef CONFIG_USB_NOTIFY_PROC_LOG
@@ -977,7 +984,6 @@ static void max77705_pd_check_pdmsg(struct max77705_usbc_platform_data *usbc_dat
 #endif
 
 	VDM_MSG_IRQ_State.DATA = 0x0;
-	init_usbc_cmd_data(&value);
 	msg_maxim(" pd_msg [%x]", pd_msg);
 
 	switch (pd_msg) {
@@ -1055,6 +1061,8 @@ static void max77705_pd_check_pdmsg(struct max77705_usbc_platform_data *usbc_dat
 		if (usbc_data->cc_data->current_pr == SRC) {
 			max77705_vbus_turn_on_ctrl(usbc_data, OFF, false);
 			schedule_delayed_work(&usbc_data->vbus_hard_reset_work, msecs_to_jiffies(760));
+		} else {
+			WRITE_ONCE(usbc_data->max77705->snk_hardreset_jiffies, jiffies);
 		}
 #ifdef CONFIG_USB_NOTIFY_PROC_LOG
 		event = NOTIFY_EXTRA_HARDRESET_RECEIVED;
@@ -1066,6 +1074,8 @@ static void max77705_pd_check_pdmsg(struct max77705_usbc_platform_data *usbc_dat
 		if (usbc_data->cc_data->current_pr == SRC) {
 			max77705_vbus_turn_on_ctrl(usbc_data, OFF, false);
 			schedule_delayed_work(&usbc_data->vbus_hard_reset_work, msecs_to_jiffies(760));
+		} else {
+			WRITE_ONCE(usbc_data->max77705->snk_hardreset_jiffies, jiffies);
 		}
 #ifdef CONFIG_USB_NOTIFY_PROC_LOG
 		event = NOTIFY_EXTRA_HARDRESET_SENT;
@@ -1105,11 +1115,6 @@ static void max77705_pd_check_pdmsg(struct max77705_usbc_platform_data *usbc_dat
 		max77705_vbus_turn_on_ctrl(usbc_data, ON, false);
 		msg_maxim("PRSWAP_SNKTOSRC : [%x]", pd_msg);
 		break;
-	case Current_Cable_Connected:
-		max77705_manual_jig_on(usbc_data, 1);
-		usbc_data->manual_lpm_mode = 1;
-		msg_maxim("Current_Cable_Connected : [%x]", pd_msg);
-		break;
 	case PDMSG_DP_DISCOVER_MODES:
 		cancel_delayed_work(&usbc_data->check_discover_modes_work);
 		schedule_delayed_work(&usbc_data->check_discover_modes_work,
@@ -1117,22 +1122,6 @@ static void max77705_pd_check_pdmsg(struct max77705_usbc_platform_data *usbc_dat
 		break;
 	case SRC_CAP_RECEIVED:
 		msg_maxim("SRC_CAP_RECEIVED : [%x]", pd_msg);
-		break;
-	case Status_Received:
-		value.opcode = OPCODE_SAMSUNG_READ_MESSAGE;
-		value.write_data[0] = 0x02;
-		value.write_length = 1;
-		value.read_length = 32;
-		max77705_usbc_opcode_write(usbc_data, &value);
-		msg_maxim("@TA_ALERT: Status Receviced : [%x]", pd_msg);
-		break;
-	case Alert_Message:
-		value.opcode = OPCODE_SAMSUNG_READ_MESSAGE;
-		value.write_data[0] = 0x01;
-		value.write_length = 1;
-		value.read_length = 32;
-		max77705_usbc_opcode_write(usbc_data, &value);
-		msg_maxim("@TA_ALERT: Alert Message : [%x]", pd_msg);
 		break;
 	default:
 		break;
@@ -1439,22 +1428,6 @@ static irqreturn_t max77705_ssacc_irq(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
-static void max77705_check_cc_sbu_short(void *data)
-{
-	u8 cc_status1 = 0;
-
-	struct max77705_usbc_platform_data *usbc_data = data;
-	struct max77705_pd_data *pd_data = usbc_data->pd_data;
-
-	max77705_read_reg(usbc_data->muic, REG_CC_STATUS1, &cc_status1);
-	/* 0b01: CC-5V, 0b10: SBU-5V, 0b11: SBU-GND Short */
-	cc_status1 = (cc_status1 & BIT_CCSBUSHORT) >> FFS(BIT_CCSBUSHORT);
-	if (cc_status1)
-		pd_data->cc_sbu_short = true;
-
-	msg_maxim("%s cc_status1 : %x, cc_sbu_short : %d\n", __func__, cc_status1, pd_data->cc_sbu_short);
-}
-
 static u8 max77705_check_rid(void *data)
 {
 	u8 fct_id = 0;
@@ -1589,7 +1562,6 @@ int max77705_pd_init(struct max77705_usbc_platform_data *usbc_data)
 	max77705_set_fw_noautoibus(MAX77705_AUTOIBUS_AT_OFF);
 	/* check CC Pin state for cable attach booting scenario */
 	max77705_datarole_irq_handler(usbc_data, CCIC_IRQ_INIT_DETECT);
-	max77705_check_cc_sbu_short(usbc_data);
 
 	max77705_register_pdmsg_func(usbc_data->max77705,
 		max77705_pd_check_pdmsg_callback, (void *)usbc_data);

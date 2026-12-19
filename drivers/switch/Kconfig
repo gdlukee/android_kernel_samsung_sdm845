@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config SWITCH
+	bool "Switch class support"
+	help
+	  Android switch class: exposes simple state switches to userspace
+	  through /sys/class/switch and uevents.

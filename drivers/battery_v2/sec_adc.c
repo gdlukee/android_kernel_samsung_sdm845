@@ -69,7 +69,7 @@ static int sec_bat_adc_ap_read(struct sec_battery_info *battery, int channel)
 	if (batt_adc_list[channel].is_used) {
 		do {
 			ret = (batt_adc_list[channel].is_used) ?
-			iio_read_channel_processed(batt_adc_list[channel].channel, &data) : 0;
+			iio_read_channel_raw(batt_adc_list[channel].channel, &data) : 0;
 			retry_cnt--;
 		} while ((retry_cnt > 0) && (data < 0));
 	}

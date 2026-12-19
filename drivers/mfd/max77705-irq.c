@@ -63,7 +63,9 @@ static const struct max77705_irq_data max77705_irqs[] = {
 	[MAX77705_SYSTEM_IRQ_TM_INT] = { .group = SYS_INT, .mask = 1 << 7 },
 
 	[MAX77705_CHG_IRQ_BYP_I] = { .group = CHG_INT, .mask = 1 << 0 },
+#if 0
 	[MAX77705_CHG_IRQ_BATP_I] = { .group = CHG_INT, .mask = 1 << 2 },
+#endif
 	[MAX77705_CHG_IRQ_BAT_I] = { .group = CHG_INT, .mask = 1 << 3 },
 	[MAX77705_CHG_IRQ_CHG_I] = { .group = CHG_INT, .mask = 1 << 4 },
 	[MAX77705_CHG_IRQ_WCIN_I] = { .group = CHG_INT, .mask = 1 << 5 },
@@ -77,7 +79,6 @@ static const struct max77705_irq_data max77705_irqs[] = {
 	[MAX77705_USBC_IRQ_VBUS_INT] = { .group = USBC_INT, .mask = 1 << 5 },
 	[MAX77705_USBC_IRQ_VBADC_INT] = { .group = USBC_INT, .mask = 1 << 4 },
 	[MAX77705_USBC_IRQ_DCD_INT] = { .group = USBC_INT, .mask = 1 << 3 },
-	[MAX77705_USBC_IRQ_FAKVB_INT] = { .group = USBC_INT, .mask = 1 << 2 },
 	[MAX77705_USBC_IRQ_CHGT_INT] = { .group = USBC_INT, .mask = 1 << 1 },
 	[MAX77705_USBC_IRQ_UIDADC_INT] = { .group = USBC_INT, .mask = 1 << 0 },
 
@@ -193,12 +194,10 @@ static irqreturn_t max77705_irq_thread(int irq, void *data)
 	u8 pmic_rev = max77705->pmic_rev;
 	u8 reg_data;
 	u8 cc_status0 = 0;
-	u8 cc_status1 = 0;
 	u8 bc_status0 = 0;
 	u8 ccstat = 0;
 	u8 vbvolt = 0;
 	u8 pre_ccstati =0;
-	u8 ic_alt_mode = 0;
 	
 	max77705->doing_irq = 1;
 
@@ -329,9 +328,12 @@ static irqreturn_t max77705_irq_thread(int irq, void *data)
 		case MAX77705_PASS4:
 		case MAX77705_PASS5:
 			ret = max77705_bulk_read(max77705->muic, MAX77705_USBC_REG_UIC_INT,
-					4, &irq_reg[USBC_INT]);
+					3, &irq_reg[USBC_INT]);
 			ret = max77705_read_reg(max77705->muic, MAX77705_USBC_REG_VDM_INT_M,
 					&irq_vdm_mask);
+			if (irq_vdm_mask == 0xF0)
+				ret = max77705_read_reg(max77705->muic, MAX77705_USBC_REG_VDM_INT,
+						&irq_reg[VDM_INT]);
 
 		   	if(max77705->enable_nested_irq){
 				irq_reg[USBC_INT] |= max77705->usbc_irq;
@@ -365,12 +367,6 @@ static irqreturn_t max77705_irq_thread(int irq, void *data)
 	}
 
 	if (max77705->cc_booting_complete) {
-		max77705_read_reg(max77705->muic, REG_CC_STATUS1, &cc_status1);
-		ic_alt_mode = (cc_status1 & BIT_Altmode) >> FFS(BIT_Altmode);
-		if (!ic_alt_mode && max77705->set_altmode)
-			irq_reg[VIR_INT] |= (1 << 0);
-		pr_info("%s ic_alt_mode=%d\n", __func__, ic_alt_mode);
-
 		if (irq_reg[PD_INT] & BIT_PDMsg) {
 			if (dump_reg[6] == Sink_PD_PSRdy_received
 					|| dump_reg[6] == SRC_CAP_RECEIVED) {

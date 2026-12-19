@@ -545,7 +545,7 @@ typedef union {
 #define SEC_UVDM_RX_HEADER_NAK	0x1
 
 #define HOST_DRIVER_RECOGNITION_WAIT_MS	2000
-#define USB_PHY_SUSPEND_WAIT_MS		5000
+#define USB_PHY_SUSPEND_WAIT_MS		10000
 #define USB_PHY_RESUME_WAIT_MS		3000
 
 #define MAXIM_ENABLE_ALTERNATE_SRCCAP 0x1
@@ -612,7 +612,6 @@ struct SS_UNSTRUCTURED_VDM_MSG{
 
 extern int dwc3_msm_is_suspended(void);
 extern int dwc3_msm_is_host_highspeed(void);
-extern int dwc3_restart_usb_host_mode_hs(void);
 void max77705_receive_alternate_message(struct max77705_usbc_platform_data *data,
 			MAX77705_VDM_MSG_IRQ_STATUS_Type *VDM_MSG_IRQ_State);
 void max77705_check_discover_modes(struct work_struct *work);

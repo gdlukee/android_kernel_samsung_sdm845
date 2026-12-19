@@ -1912,7 +1912,7 @@ int sec_bat_parse_dt(struct device *dev,
 			&pdata->rp_current_abnormal_rp3);
 	if (ret) {
 		pr_err("%s: rp_current_abnormal_rp3 is Empty\n", __func__);
-		pdata->rp_current_rdu_rp3 = 1800;
+		pdata->rp_current_abnormal_rp3 = 1800;
 	}
 
 	ret = of_property_read_u32(np, "battery,nv_charge_power",

@@ -341,6 +341,7 @@ enum max77705_otg_limit_step {
 
 struct max77705_charger_data {
 	struct device           *dev;
+	struct max77705_dev     *max77705;
 	struct i2c_client       *i2c;
 	struct i2c_client       *pmic_i2c;
 	struct mutex            charger_mutex;
@@ -395,7 +396,6 @@ struct max77705_charger_data {
 	int switching_freq;
 
 	int		irq_bypass;
-	int		irq_batp;
 #if defined(CONFIG_MAX77705_CHECK_B2SOVRC)
 	int		irq_bat;
 #endif
