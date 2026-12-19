@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+&tlmm {
+	sensor_ldo_default: sensor_ldo_default {
+		mux {
+			pins = "gpio8";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio8";
+			drive-strength = <2>;
+			bias-disable;
+			output-high;
+		};
+	};
+};
+
+/* GPIO 8 enables the LDO that powers the sensors behind the SLPI */
+&{/soc/qcom,ssc@5c00000} {
+	pinctrl-names = "default";
+	pinctrl-0 = <&sensor_ldo_default>;
+};

@@ -92,3 +92,12 @@
 &cam_ois {
 	status = "disabled";
 };
+
+&fingerprint {
+	status = "disabled";
+};
+
+/* VEN and FIRM are on the PCAL6524 here */
+&nfc {
+	status = "disabled";
+};

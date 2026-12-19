@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+#include <dt-bindings/gpio/gpio.h>
+
+&tlmm {
+	fingerprint_drdy_default: fingerprint_drdy_default {
+		mux {
+			pins = "gpio26";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio26";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+	};
+
+	fingerprint_drdy_active: fingerprint_drdy_active {
+		mux {
+			pins = "gpio26";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio26";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+};
+
+/*
+ * The sensor is on SPI at qupv3_se5 (gpio85 - gpio88). That is for the secure
+ * world only: the device resets when the kernel touches the controller or the
+ * pins, so don't enable them.
+ */
+&soc {
+	fingerprint: fingerprint {
+		compatible = "egis,et5xx";
+		sleep-gpios = <&stmpe_gpio 7 GPIO_ACTIVE_HIGH>;
+		ldo-gpios = <&stmpe_gpio 13 GPIO_ACTIVE_HIGH>;
+		drdy-gpios = <&tlmm 26 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default", "active";
+		pinctrl-0 = <&fingerprint_drdy_default>;
+		pinctrl-1 = <&fingerprint_drdy_active>;
+		egis,chip-id = "ET523";
+		egis,orientation = <2>;
+	};
+};

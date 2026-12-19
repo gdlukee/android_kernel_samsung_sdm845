@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/* NXP PN553, the clock is requested by the chip over pm8998 gpio21 */
+&qupv3_se10_i2c {
+	status = "ok";
+
+	nfc: nq@2b {
+		compatible = "qcom,nq-nci";
+		reg = <0x2b>;
+		qcom,nq-irq = <&tlmm 39 GPIO_ACTIVE_HIGH>;
+		qcom,nq-ven = <&stmpe_gpio 15 GPIO_ACTIVE_HIGH>;
+		qcom,nq-firm = <&stmpe_gpio 16 GPIO_ACTIVE_HIGH>;
+		qcom,nq-clkreq = <&pm8998_gpios 21 GPIO_ACTIVE_HIGH>;
+		qcom,nq-vdd-1p8-supply = <&pm8998_l14>;
+		qcom,nq-vdd-1p8-voltage = <1800000 1880000>;
+		qcom,nq-vdd-1p8-current = <157000>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <39 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "nfc_irq";
+		pinctrl-names = "default";
+		pinctrl-0 = <&nfc_clk_default>;
+	};
+};
