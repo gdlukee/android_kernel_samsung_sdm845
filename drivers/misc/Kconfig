@@ -656,6 +656,13 @@ config RESERVED_MEM_DUMP
 	  "lineage,reserved-mem-dump" device tree node as read-only sysfs
 	  files, e.g. to read bootloader logs kept across resets.
 
+config SEC_LOG_CONSOLE
+	bool "Mirror the kernel log into the Samsung bootloader log ring"
+	help
+	  Registers a console that writes the kernel log into the "sec_log="
+	  ring the Samsung bootloader keeps across resets, from console_init
+	  on. Logs of kernels that die before pstore is up survive the reset.
+
 endmenu
 
 config OKL4_USER_VIPC
