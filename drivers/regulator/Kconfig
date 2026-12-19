@@ -812,6 +812,14 @@ config REGULATOR_S2MPB02
 	  This driver supports the Samsung S2MPB02 companion PMIC, which
 	  provides 18 LDOs, two bucks and a buck-boost converter over I2C.
 
+config REGULATOR_S2MPB03
+	tristate "Samsung S2MPB03 voltage regulator"
+	depends on I2C && OF
+	select REGMAP_I2C
+	help
+	  This driver supports the Samsung S2MPB03 camera PMIC, which
+	  provides seven LDOs over I2C.
+
 config REGULATOR_S2MPS11
 	tristate "Samsung S2MPS11/13/14/15/S2MPU02 voltage regulator"
 	depends on MFD_SEC_CORE
