@@ -647,6 +647,15 @@ source "drivers/misc/ocxl/Kconfig"
 source "drivers/misc/cardreader/Kconfig"
 source "drivers/misc/fpr_FingerprintCard/Kconfig"
 source "drivers/misc/qrc/Kconfig"
+
+config RESERVED_MEM_DUMP
+	bool "Read-only sysfs access to reserved memory regions"
+	depends on OF_RESERVED_MEM
+	help
+	  Exposes the reserved memory regions listed by a
+	  "lineage,reserved-mem-dump" device tree node as read-only sysfs
+	  files, e.g. to read bootloader logs kept across resets.
+
 endmenu
 
 config OKL4_USER_VIPC
