@@ -70,7 +70,7 @@ CONFIG_CMDLINE_EXTEND=y
 # CONFIG_EFI is not set
 CONFIG_KRYO_PMU_WORKAROUND=y
 CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE=y
-CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE_NAMES="qcom/samsung/sdm845-v2-lykanlte-r00 qcom/samsung/sdm845-v2-lykanlte-r01 qcom/samsung/sdm845-v2-lykanlte-r04 qcom/samsung/sdm845-v2-lykanlte-r05"
+CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE_NAMES="qcom/samsung/sdm845-v2-lykanlte-r00 qcom/samsung/sdm845-v2-lykanlte-r01 qcom/samsung/sdm845-v2-lykanlte-r02 qcom/samsung/sdm845-v2-lykanlte-r04 qcom/samsung/sdm845-v2-lykanlte-r05"
 CONFIG_COMPAT=y
 CONFIG_PM_WAKELOCKS=y
 CONFIG_PM_WAKELOCKS_LIMIT=0

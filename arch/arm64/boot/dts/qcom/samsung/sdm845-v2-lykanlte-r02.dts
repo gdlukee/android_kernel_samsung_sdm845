@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+/dts-v1/;
+
+#include "sdm845-v2-lykanlte-common.dtsi"
+
+/ {
+	qcom,board-id = <8 2>;
+};
+
+/* Vibrator supply; later revisions moved it to the sub S2MPB02 */
+&pm8998_l23 {
+	regulator-min-microvolt = <2400000>;
+	regulator-max-microvolt = <3200000>;
+	qcom,init-voltage = <3200000>;
+};

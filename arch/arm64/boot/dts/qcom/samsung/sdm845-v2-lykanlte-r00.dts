@@ -22,6 +22,13 @@
 	qcom,init-voltage = <3200000>;
 };
 
+/* The battery thermistor is on the GPIO5 input and stands in for the USB one */
+&soc {
+	battery {
+		io-channels = <&pm8998_vadc ADC_GPIO5_PU2>, <&pm8998_vadc ADC_GPIO5_PU2>;
+	};
+};
+
 &tlmm {
 	expander_reset_default: expander_reset_default {
 		mux {

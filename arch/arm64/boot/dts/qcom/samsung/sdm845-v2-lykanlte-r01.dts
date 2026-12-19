@@ -5,7 +5,7 @@
 #include "sdm845-v2-lykanlte-common.dtsi"
 
 / {
-	qcom,board-id = <8 1>, <8 2>, <8 3>;
+	qcom,board-id = <8 1>, <8 3>;
 };
 
 /* Vibrator supply; later revisions moved it to the sub S2MPB02 */
@@ -13,4 +13,11 @@
 	regulator-min-microvolt = <2400000>;
 	regulator-max-microvolt = <3200000>;
 	qcom,init-voltage = <3200000>;
+};
+
+/* The battery thermistor is on the GPIO5 input and stands in for the USB one */
+&soc {
+	battery {
+		io-channels = <&pm8998_vadc ADC_GPIO5_PU2>, <&pm8998_vadc ADC_GPIO5_PU2>;
+	};
 };
