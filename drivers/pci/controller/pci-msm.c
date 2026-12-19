@@ -73,6 +73,10 @@
 
 #define PCIE20_PARF_DEVICE_TYPE (0x1000)
 #define PCIE20_PARF_BDF_TO_SID_TABLE_N (0x2000)
+#define PCIE20_PARF_SID_OFFSET (0x234)
+#define PCIE20_PARF_BDF_TRANSLATE_CFG (0x24c)
+#define PCIE20_PARF_BDF_TRANSLATE_N (0x250)
+#define MAX_SHORT_BDF_NUM (16)
 #define PCIE20_PARF_L1SUB_AHB_CLK_MAX_TIMER (0x180)
 #define PCIE20_PARF_DEBUG_INT_EN (0x190)
 #define PCIE20_PARF_PM_STTS_1 (0x28)
@@ -4848,6 +4852,30 @@ static int msm_pcie_config_device_table(struct device *dev, void *pdev)
 	return ret;
 }
 
+/* PARF without the BDF to SID hash table (sdm845): BDF translate regs */
+static void msm_pcie_config_sid_legacy(struct msm_pcie_dev_t *dev)
+{
+	int i;
+
+	msm_pcie_write_reg(dev->parf, PCIE20_PARF_BDF_TRANSLATE_CFG, 0);
+	msm_pcie_write_reg(dev->parf, PCIE20_PARF_SID_OFFSET, 0);
+
+	for (i = 0; i < dev->sid_info_len; i++) {
+		struct msm_pcie_sid_info_t *sid_info = &dev->sid_info[i];
+
+		if (sid_info->pcie_sid >= MAX_SHORT_BDF_NUM) {
+			PCIE_ERR(dev,
+				"PCIe: RC%d: invalid SID offset 0x%x for BDF 0x%x\n",
+				dev->rc_idx, sid_info->pcie_sid, sid_info->bdf);
+			continue;
+		}
+
+		msm_pcie_write_reg(dev->parf, PCIE20_PARF_BDF_TRANSLATE_N +
+				sid_info->pcie_sid * sizeof(u32),
+				sid_info->bdf);
+	}
+}
+
 static void msm_pcie_config_sid(struct msm_pcie_dev_t *dev)
 {
 	void __iomem *bdf_to_sid_base = dev->parf +
@@ -4856,6 +4884,12 @@ static void msm_pcie_config_sid(struct msm_pcie_dev_t *dev)
 
 	if (!dev->sid_info)
 		return;
+
+	if (resource_size(dev->res[MSM_PCIE_RES_PARF].resource) <
+	    PCIE20_PARF_BDF_TO_SID_TABLE_N + CRC8_TABLE_SIZE * sizeof(u32)) {
+		msm_pcie_config_sid_legacy(dev);
+		return;
+	}
 
 	/* Registers need to be zero out first */
 	memset_io(bdf_to_sid_base, 0, CRC8_TABLE_SIZE * sizeof(u32));
