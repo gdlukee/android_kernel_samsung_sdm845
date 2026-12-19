@@ -240,6 +240,12 @@ config ARCH_SDM845
 	  This enables support for the SDM845 chipset. If you do not
 	  wish to build a kernel that runs on this chipset, say 'N' here.
 
+config SEC_LYKANLTE_PROJECT
+	bool "Samsung Galaxy W2019 (lykanlte)"
+	depends on ARCH_SDM845
+	help
+	  Device-specific parts of the Samsung drivers for the W2019.
+
 config ARCH_REALTEK
 	bool "Realtek Platforms"
 	help
