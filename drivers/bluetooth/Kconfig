@@ -457,4 +457,12 @@ config BT_BCM4359
 	  RFKILL driver toggling BT_REG_ON of the Broadcom BCM4359 on
 	  Samsung devices ("bcm,btdriver" device tree node).
 
+config BT_BLUESLEEP
+	bool "Samsung bluesleep driver for Broadcom chips"
+	depends on SERIAL_MSM_GENI=y && OF_GPIO
+	help
+	  Low power mode protocol (BT_WAKE/BT_HOST_WAKE) for Broadcom
+	  Bluetooth chips on a GENI HS UART, controlled by the vendor
+	  library through /proc/bluetooth/sleep.
+
 endmenu

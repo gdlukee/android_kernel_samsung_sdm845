@@ -28,45 +28,25 @@
 #include <linux/init.h>
 #include <linux/interrupt.h>
 #include <linux/kernel.h>
-#include <linux/notifier.h>
+#include <linux/mutex.h>
 #include <linux/proc_fs.h>
-#include <linux/seq_file.h>
-#include <linux/spinlock.h>
 #include <linux/timer.h>
 #include <linux/uaccess.h>
-#include <linux/version.h>
 #include <linux/workqueue.h>
 #include <linux/platform_device.h>
 
-#include <linux/irq.h>
-#include <linux/ioport.h>
-#include <linux/param.h>
 #include <linux/bitops.h>
 #include <linux/termios.h>
+#include <linux/tty.h>
 #include <linux/wakelock.h>
 #include <linux/gpio.h>
 #include <linux/of_gpio.h>
-#include <linux/of_irq.h>
 #include <linux/serial_core.h>
-
-#include <net/bluetooth/bluetooth.h>
-#include <net/bluetooth/hci_core.h> /* event notifications */
 #include <linux/platform_data/msm_geni_serial.h>
 
-#include "hci_uart.h"
-
 #include <linux/slab.h>
-#include <linux/pinctrl/consumer.h>
 
-
-
-#define BT_SLEEP_DBG
-#ifndef BT_SLEEP_DBG
-#define BT_DBG(fmt, arg...)
-#endif
-#undef  BT_DBG
-#undef BT_ERR
-#define BT_DBG(fmt, arg...) pr_err(fmt " [BT]\n", ##arg)
+#define BT_DBG(fmt, arg...) pr_debug(fmt " [BT]\n", ##arg)
 #define BT_ERR(fmt, arg...) pr_err(fmt " [BT]\n", ##arg)
 
 /*
@@ -97,18 +77,15 @@ static const struct of_device_id bt_bluesleep_table[] = {
 
 /* work function */
 static void bluesleep_sleep_work(struct work_struct *work);
-static void bluesleep_uart_awake_work(struct work_struct *work);
 
 /* work queue */
-DECLARE_DELAYED_WORK(sleep_workqueue, bluesleep_sleep_work);
-DECLARE_DELAYED_WORK(uart_awake_workqueue, bluesleep_uart_awake_work);
+static DECLARE_DELAYED_WORK(sleep_workqueue, bluesleep_sleep_work);
 
 /* Macros for handling sleep work */
 #define bluesleep_rx_busy()     schedule_delayed_work(&sleep_workqueue, 0)
 #define bluesleep_tx_busy()     schedule_delayed_work(&sleep_workqueue, 0)
 #define bluesleep_rx_idle()     schedule_delayed_work(&sleep_workqueue, 0)
 #define bluesleep_tx_idle()     schedule_delayed_work(&sleep_workqueue, 0)
-#define bluesleep_uart_work()     schedule_delayed_work(&uart_awake_workqueue, 0)
 
 /* 10 second timeout */
 #define TX_TIMER_INTERVAL  1
@@ -122,7 +99,6 @@ DECLARE_DELAYED_WORK(uart_awake_workqueue, bluesleep_uart_awake_work);
 
 static bool bt_enabled;
 
-static struct platform_device *bluesleep_uart_dev;
 static struct bluesleep_info *bsi;
 
 /*
@@ -139,13 +115,13 @@ static unsigned long flags;
 static struct tasklet_struct hostwake_task;
 
 /** Transmission timer */
-static void bluesleep_tx_timer_expire(unsigned long data);
-static DEFINE_TIMER(tx_timer, bluesleep_tx_timer_expire, 0, 0);
+static void bluesleep_tx_timer_expire(struct timer_list *unused);
+static DEFINE_TIMER(tx_timer, bluesleep_tx_timer_expire);
 
 /** Lock for state transitions */
-struct mutex bluesleep_mutex;
+static DEFINE_MUTEX(bluesleep_mutex);
 
-struct proc_dir_entry *bluetooth_dir, *sleep_dir;
+static struct proc_dir_entry *bluetooth_dir, *sleep_dir;
 
 /*
  * Local functions
@@ -162,15 +138,11 @@ static int bluesleep_get_uart_clock_count(void)
 	return state;
 }
 
-static void bluesleep_uart_awake_work(struct work_struct *work)
+/* The HS UART clocks are voted through its TIOCPMGET/TIOCPMPUT handlers */
+static int bluesleep_vote_uart_clock(bool on)
 {
-	if (!bsi->uport) {
-		BT_DBG("hsuart_power called. But uport is null");
-		return;
-	}
-
-	vote_clock_on(bsi->uport);
-	msm_geni_serial_set_mctrl(bsi->uport, TIOCM_RTS);
+	return bsi->uport->ops->ioctl(bsi->uport,
+				      on ? TIOCPMGET : TIOCPMPUT, 0);
 }
 
 static void hsuart_power(int on)
@@ -207,32 +179,34 @@ static void hsuart_power(int on)
 		if (clk_cnt >= 1) {
 			BT_DBG("%s called. But HS Uart clock count is %d", __func__, clk_cnt);
 		} else {
-			result = vote_clock_on(bsi->uport);
+			result = bluesleep_vote_uart_clock(true);
 			BT_DBG("%s on [%d]", __func__, result);
 		}
 		if (!test_bit(BT_PROTO, &flags)) {
 			BT_DBG("%s called. But bluesleep already stopped 2", __func__);
 			return;
 		}
-		msm_geni_serial_set_mctrl(bsi->uport, TIOCM_RTS);
+		bsi->uport->ops->set_mctrl(bsi->uport, TIOCM_RTS);
 	} else {
 		BT_DBG("%s off", __func__);
-		msm_geni_serial_set_mctrl(bsi->uport, 0);
-		vote_clock_off(bsi->uport);
+		if (bluesleep_get_uart_clock_count() < 1)
+			return;
+		bsi->uport->ops->set_mctrl(bsi->uport, 0);
+		bluesleep_vote_uart_clock(false);
 	}
 }
 
 /**
  * @return 1 if the Host can go to sleep, 0 otherwise.
  */
-int bluesleep_can_sleep(void)
+static int bluesleep_can_sleep(void)
 {
 	/* check if WAKE_BT_GPIO and BT_WAKE_GPIO are both deasserted */
 	return (!gpio_get_value(bsi->host_wake) &&
 		(bsi->uport != NULL));
 }
 
-void bluesleep_sleep_wakeup(void)
+static void bluesleep_sleep_wakeup(void)
 {
 	if (test_bit(BT_ASLEEP, &flags)) {
 		BT_DBG("waking up...");
@@ -312,7 +286,7 @@ static void bluesleep_sleep_work(struct work_struct *work)
 			return;
 		}
 
-		if (msm_geni_serial_tx_empty(bsi->uport)) {
+		if (bsi->uport->ops->tx_empty(bsi->uport)) {
 			if (test_bit(BT_TXDATA, &flags)) {
 				BT_DBG("TXDATA remained. Wait until timer expires.");
 
@@ -433,6 +407,11 @@ static void bluesleep_start(void)
 	}
 	set_bit(BT_PROTO, &flags);
 	wake_lock(&bsi->wake_lock);
+
+	/* The link starts awake, which implies the UART clocks are voted */
+	mutex_lock(&bluesleep_mutex);
+	hsuart_power(1);
+	mutex_unlock(&bluesleep_mutex);
 	return;
 fail:
 	del_timer(&tx_timer);
@@ -498,13 +477,10 @@ static void bluesleep_stop(void)
 	//bsi->uport = NULL;
 }
 
-struct uart_port *bluesleep_get_uart_port(void)
+static struct uart_port *bluesleep_get_uart_port(void)
 {
-	struct uart_port *uport = NULL;
-
-	uport = msm_geni_serial_get_uart_port(0);
-
-	return uport;
+	/* hsuart0, i.e. ttyHS0 */
+	return msm_geni_serial_get_uart_port(0);
 }
 
 static ssize_t bluesleep_read_proc_lpm(struct file *file, char __user *userbuf, size_t bytes, loff_t *off)
@@ -595,7 +571,7 @@ static ssize_t bluesleep_write_proc_btwrite(struct file *file, const char __user
  * Handles transmission timer expiration.
  * @param data Not used.
  */
-static void bluesleep_tx_timer_expire(unsigned long data)
+static void bluesleep_tx_timer_expire(struct timer_list *unused)
 {
 	/* were we silent during the last timeout? */
 	if (!test_bit(BT_TXDATA, &flags)) {
@@ -765,11 +741,6 @@ static ssize_t bluesleep_write_proc_proto(struct file *file, const char __user *
 	return count;
 }
 
-void bluesleep_setup_uart_port(struct platform_device *uart_dev)
-{
-	bluesleep_uart_dev = uart_dev;
-}
-
 static const struct file_operations proc_fops_btwake = {
 	.owner = THIS_MODULE,
 	.read = bluepower_read_proc_btwake,
@@ -799,7 +770,7 @@ static const struct file_operations proc_fops_btwrite = {
 	.write = bluesleep_write_proc_btwrite,
 };
 
-void bluesleep_make_node(void)
+static void bluesleep_make_node(void)
 {
 	struct proc_dir_entry *ent;
 
@@ -872,10 +843,6 @@ static int bluesleep_probe(struct platform_device *pdev)
 {
 	int ret = -1;
 
-	BT_ERR("bluesleep probe\n");
-
-	bluesleep_make_node();
-
 	bsi = kzalloc(sizeof(struct bluesleep_info), GFP_KERNEL);
 	if (!bsi) {
 		BT_ERR("failed to allocate memory to bsi\n");
@@ -885,7 +852,7 @@ static int bluesleep_probe(struct platform_device *pdev)
 	bsi->host_wake =
 			of_get_named_gpio(pdev->dev.of_node,
 						"bcm,bt-host-wake-gpio", 0);
-	BT_ERR("[BT] hostwake gpio is %d", bsi->host_wake);
+	BT_DBG("hostwake gpio is %d", bsi->host_wake);
 	ret = gpio_request(bsi->host_wake, "bt_host_wake");
 	if (ret) {
 		BT_ERR("bluesleep_probe gpio_request for host_wake is failed");
@@ -896,17 +863,17 @@ static int bluesleep_probe(struct platform_device *pdev)
 
 	if (ret) {
 		BT_ERR("bluesleep_probe set input for host_wake is failed");
-		goto free_bsi;
+		goto free_bt_host_wake;
 	}
 
 	bsi->ext_wake =
 			of_get_named_gpio(pdev->dev.of_node,
 						"bcm,bt-wake-gpio", 0);
-	BT_ERR("[BT] btwake gpio is %d", bsi->ext_wake);
+	BT_DBG("btwake gpio is %d", bsi->ext_wake);
 	ret = gpio_request(bsi->ext_wake, "bt_ext_wake");
 	if (ret) {
 		BT_ERR("bluesleep_probe gpio_request for bt_wake is failed");
-		goto free_bsi;
+		goto free_bt_host_wake;
 	} else {
 		bsi->has_ext_wake = 1;
 	}
@@ -914,7 +881,7 @@ static int bluesleep_probe(struct platform_device *pdev)
 	ret = gpio_direction_output(bsi->ext_wake, 0);
 	if (ret) {
 		BT_ERR("bluesleep_probe set input for bt_wake is failed");
-		goto free_bsi;
+		goto free_bt_ext_wake;
 	}
 
 	ret = gpio_to_irq(bsi->host_wake);
@@ -922,10 +889,10 @@ static int bluesleep_probe(struct platform_device *pdev)
 	if (ret < 0) {
 		BT_ERR("couldn't find host_wake irq");
 		ret = -ENODEV;
-		goto free_bt_host_wake;
+		goto free_bt_ext_wake;
 	} else {
 		bsi->host_wake_irq = ret;
-		BT_ERR("[BT] hostwake irq is %d", bsi->host_wake_irq);
+		BT_DBG("hostwake irq is %d", bsi->host_wake_irq);
 	}
 	bsi->irq_polarity = POLARITY_HIGH;/*anything else*/
 
@@ -933,17 +900,23 @@ static int bluesleep_probe(struct platform_device *pdev)
 	clear_bit(BT_SUSPEND, &flags);
 
 		ret = request_irq(bsi->host_wake_irq, bluesleep_hostwake_isr,
-					IRQF_DISABLED|IRQF_TRIGGER_RISING,
+					IRQF_TRIGGER_RISING,
 				"bluetooth_hostwake", NULL);
 	if (ret  < 0) {
 		BT_ERR("Couldn't acquire BT_HOST_WAKE IRQ");
-		goto free_bt_host_wake;
+		wake_lock_destroy(&bsi->wake_lock);
+		goto free_bt_ext_wake;
 	}
 
-	pr_err("[BT] Bluesleep probe success");
+	/* The proc handlers use bsi, expose them only once it is set up */
+	bluesleep_make_node();
+
+	pr_info("[BT] Bluesleep probe success\n");
 
 	return 0;
 
+free_bt_ext_wake:
+	gpio_free(bsi->ext_wake);
 free_bt_host_wake:
 	gpio_free(bsi->host_wake);
 free_bsi:
@@ -1004,18 +977,10 @@ static struct platform_driver bluesleep_driver = {
  */
 static int __init bluesleep_init(void)
 {
-	BT_INFO("BlueSleep Mode Driver Ver %s", VERSION);
+	pr_info("BlueSleep Mode Driver Ver %s\n", VERSION);
 
 	bt_enabled = false;
 	flags = 0; /* clear all status bits */
-
-	/* Initialize spinlock. */
-	mutex_init(&bluesleep_mutex);
-
-	/* Initialize timer */
-	init_timer(&tx_timer);
-	tx_timer.function = bluesleep_tx_timer_expire;
-	tx_timer.data = 0;
 
 	/* initialize host wake tasklet */
 	tasklet_init(&hostwake_task, bluesleep_hostwake_task, 0);
@@ -1056,8 +1021,6 @@ static void __exit bluesleep_exit(void)
 	remove_proc_entry("btwake", sleep_dir);
 	remove_proc_entry("sleep", bluetooth_dir);
 	remove_proc_entry("bluetooth", 0);
-
-	mutex_destroy(&bluesleep_mutex);
 }
 
 module_init(bluesleep_init);

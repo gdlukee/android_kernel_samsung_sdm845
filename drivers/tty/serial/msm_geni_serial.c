@@ -15,6 +15,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_device.h>
+#include <linux/platform_data/msm_geni_serial.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
 #include <linux/qcom-geni-se.h>
@@ -3952,6 +3953,27 @@ static struct uart_driver msm_geni_serial_hs_driver = {
 	.dev_name = "ttyHS",
 	.nr =  GENI_UART_NR_PORTS,
 };
+
+#ifdef CONFIG_BT_BLUESLEEP
+struct uart_port *msm_geni_serial_get_uart_port(int line)
+{
+	struct msm_geni_serial_port *port = get_port_from_line(line, false);
+
+	if (IS_ERR(port) || !port->uport.dev)
+		return NULL;
+
+	return &port->uport;
+}
+EXPORT_SYMBOL(msm_geni_serial_get_uart_port);
+
+int msm_geni_serial_get_clock_count(struct uart_port *uport)
+{
+	struct msm_geni_serial_port *port = GET_DEV_PORT(uport);
+
+	return port->ioctl_count;
+}
+EXPORT_SYMBOL(msm_geni_serial_get_clock_count);
+#endif
 
 static int __init msm_geni_serial_init(void)
 {

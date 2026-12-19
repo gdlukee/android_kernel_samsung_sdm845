@@ -31,6 +31,7 @@ obj-$(CONFIG_BT_HCIUART_NOKIA)	+= hci_nokia.o
 obj-$(CONFIG_BT_HCIRSI)		+= btrsi.o
 obj-$(CONFIG_MSM_BT_POWER)	+= bluetooth-power.o
 obj-$(CONFIG_BT_BCM4359)	+= bcm4359.o
+obj-$(CONFIG_BT_BLUESLEEP)	+= bluesleep.o
 obj-$(CONFIG_BTFM_SLIM)		+= btfm_slim.o
 obj-$(CONFIG_BTFM_SLIM)		+= btfm_slim_codec.o
 obj-$(CONFIG_BTFM_SLIM_WCN3990)	+= btfm_slim_slave.o
