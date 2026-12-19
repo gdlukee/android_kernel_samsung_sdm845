@@ -633,6 +633,11 @@ struct wcd_mbhc {
 	bool force_linein;
 	struct device_node *fsa_np;
 	struct notifier_block fsa_nb;
+
+	/* Samsung USB-C analog audio switch */
+	struct gpio_desc *usbc_ana_en_gpio;
+	struct gpio_desc *usbc_ana_sel_gpio;
+	struct gpio_desc *usbc_jack_ctrl_gpio;
 };
 
 void wcd_mbhc_find_plug_and_report(struct wcd_mbhc *mbhc,

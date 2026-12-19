@@ -593,7 +593,7 @@ static struct snd_soc_aux_dev *msm_aux_dev;
 static struct snd_soc_codec_conf *msm_codec_conf;
 static struct msm_asoc_wcd93xx_codec msm_codec_fn;
 
-static void *def_tavil_mbhc_cal(void);
+static void *def_tavil_mbhc_cal(struct device *dev);
 static int msm_snd_enable_codec_ext_clk(struct snd_soc_component *component,
 					int enable, bool dapm);
 static int msm_wsa881x_init(struct snd_soc_component *component);
@@ -4108,11 +4108,13 @@ static int msm_wcn_init(struct snd_soc_pcm_runtime *rtd)
 					   tx_ch, ARRAY_SIZE(rx_ch), rx_ch);
 }
 
-static void *def_tavil_mbhc_cal(void)
+static void *def_tavil_mbhc_cal(struct device *dev)
 {
 	void *tavil_wcd_cal;
 	struct wcd_mbhc_btn_detect_cfg *btn_cfg;
 	u16 *btn_high;
+	u32 btn_thr[WCD_MBHC_DEF_BUTTONS];
+	int i;
 
 	tavil_wcd_cal = kzalloc(WCD_MBHC_CAL_SIZE(WCD_MBHC_DEF_BUTTONS,
 				WCD9XXX_MBHC_DEF_RLOADS), GFP_KERNEL);
@@ -4138,6 +4140,13 @@ static void *def_tavil_mbhc_cal(void)
 	btn_high[5] = 500;
 	btn_high[6] = 500;
 	btn_high[7] = 500;
+
+	if (!of_property_read_u32_array(dev->of_node,
+					"samsung,mbhc-btn-thresholds-mv",
+					btn_thr, ARRAY_SIZE(btn_thr))) {
+		for (i = 0; i < ARRAY_SIZE(btn_thr); i++)
+			btn_high[i] = btn_thr[i];
+	}
 
 	return tavil_wcd_cal;
 }
@@ -6475,7 +6484,7 @@ static int msm_snd_card_tavil_late_probe(struct snd_soc_card *card)
 		goto err;
 	}
 
-	mbhc_calibration = def_tavil_mbhc_cal();
+	mbhc_calibration = def_tavil_mbhc_cal(card->dev);
 	if (!mbhc_calibration) {
 		ret = -ENOMEM;
 		goto err;
@@ -7336,6 +7345,13 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	ret = msm_init_wsa_dev(pdev, card);
 	if (ret)
 		goto err;
+
+	/* Stock MBHC settings for the Samsung USB-C analog jack */
+	if (of_property_read_bool(pdev->dev.of_node,
+				  "samsung,usbc-ana-en-gpios")) {
+		wcd_mbhc_cfg.moisture_en = false;
+		wcd_mbhc_cfg.linein_th = 59000;
+	}
 
 	ret = devm_snd_soc_register_card(&pdev->dev, card);
 	if (ret == -EPROBE_DEFER) {

@@ -5,6 +5,7 @@
 #include <linux/init.h>
 #include <linux/slab.h>
 #include <linux/of_gpio.h>
+#include <linux/gpio/consumer.h>
 #include <linux/platform_device.h>
 #include <linux/device.h>
 #include <linux/printk.h>
@@ -32,6 +33,68 @@ void wcd_mbhc_jack_report(struct wcd_mbhc *mbhc,
 	snd_soc_jack_report(jack, status, mask);
 }
 EXPORT_SYMBOL(wcd_mbhc_jack_report);
+
+static void wcd_mbhc_usbc_jack_put(struct wcd_mbhc *mbhc)
+{
+	if (mbhc->usbc_ana_en_gpio)
+		gpiod_put(mbhc->usbc_ana_en_gpio);
+	if (mbhc->usbc_ana_sel_gpio)
+		gpiod_put(mbhc->usbc_ana_sel_gpio);
+	if (mbhc->usbc_jack_ctrl_gpio)
+		gpiod_put(mbhc->usbc_jack_ctrl_gpio);
+
+	mbhc->usbc_ana_en_gpio = NULL;
+	mbhc->usbc_ana_sel_gpio = NULL;
+	mbhc->usbc_jack_ctrl_gpio = NULL;
+}
+
+static int wcd_mbhc_usbc_jack_get(struct wcd_mbhc *mbhc)
+{
+	struct device *dev = mbhc->component->card->dev;
+	struct {
+		const char *name;
+		struct gpio_desc **desc;
+	} gpios[] = {
+		{ "samsung,usbc-ana-en", &mbhc->usbc_ana_en_gpio },
+		{ "samsung,usbc-ana-sel", &mbhc->usbc_ana_sel_gpio },
+		{ "samsung,usbc-jack-ctrl", &mbhc->usbc_jack_ctrl_gpio },
+	};
+	struct gpio_desc *desc;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(gpios); i++) {
+		if (*gpios[i].desc)
+			continue;
+
+		desc = gpiod_get_optional(dev, gpios[i].name, GPIOD_OUT_LOW);
+		if (IS_ERR(desc)) {
+			dev_err(dev, "%s: failed to get %s gpio: %ld\n",
+				__func__, gpios[i].name, PTR_ERR(desc));
+			wcd_mbhc_usbc_jack_put(mbhc);
+			return PTR_ERR(desc);
+		}
+		*gpios[i].desc = desc;
+	}
+
+	return 0;
+}
+
+/*
+ * Route the USB-C pins to the headset path, no-op without the switch GPIOs.
+ * DisplayPort uses the same switch for AUX, so the GPIOs are only held while
+ * a headset is plugged in.
+ */
+static void wcd_mbhc_usbc_jack_switch(struct wcd_mbhc *mbhc, bool enable)
+{
+	if (enable && wcd_mbhc_usbc_jack_get(mbhc))
+		return;
+
+	gpiod_set_value_cansleep(mbhc->usbc_jack_ctrl_gpio, enable);
+	gpiod_set_value_cansleep(mbhc->usbc_ana_en_gpio, enable);
+
+	if (!enable)
+		wcd_mbhc_usbc_jack_put(mbhc);
+}
 
 static void __hphocp_off_report(struct wcd_mbhc *mbhc, u32 jack_status,
 				int irq)
@@ -603,6 +666,7 @@ void wcd_mbhc_report_plug(struct wcd_mbhc *mbhc, int insertion,
 		hphlocp_off_report(mbhc, SND_JACK_OC_HPHL);
 		mbhc->current_plug = MBHC_PLUG_TYPE_NONE;
 		mbhc->force_linein = false;
+		wcd_mbhc_usbc_jack_switch(mbhc, false);
 	} else {
 		/*
 		 * Report removal of current jack type.
@@ -967,6 +1031,7 @@ static void wcd_mbhc_swch_irq_handler(struct wcd_mbhc *mbhc)
 			mbhc->mbhc_cb->enable_mb_source(mbhc, true);
 		mbhc->btn_press_intr = false;
 		mbhc->is_btn_press = false;
+		wcd_mbhc_usbc_jack_switch(mbhc, true);
 		if (mbhc->mbhc_fn)
 			mbhc->mbhc_fn->wcd_mbhc_detect_plug_type(mbhc);
 	} else if ((mbhc->current_plug != MBHC_PLUG_TYPE_NONE)
@@ -1046,6 +1111,7 @@ static void wcd_mbhc_swch_irq_handler(struct wcd_mbhc *mbhc)
 		/* Disable HW FSM */
 		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_FSM_EN, 0);
 		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_BTN_ISRC_CTL, 0);
+		wcd_mbhc_usbc_jack_switch(mbhc, false);
 		mbhc->extn_cable_hph_rem = false;
 	}
 
@@ -2295,6 +2361,7 @@ void wcd_mbhc_deinit(struct wcd_mbhc *mbhc)
 					&mbhc->correct_plug_swch);
 		WCD_MBHC_RSC_UNLOCK(mbhc);
 	}
+	wcd_mbhc_usbc_jack_switch(mbhc, false);
 	mutex_destroy(&mbhc->codec_resource_lock);
 	mutex_destroy(&mbhc->hphl_pa_lock);
 	mutex_destroy(&mbhc->hphr_pa_lock);
