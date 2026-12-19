@@ -4,6 +4,26 @@
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 
+/ {
+	/*
+	 * Fixed I2C bus numbers, in the order they probe without aliases:
+	 * the device's SELinux labels for sysfs nodes include them.
+	 */
+	aliases {
+		i2c2 = &s2mpb02_i2c;
+		i2c3 = &s2mpb03_i2c;
+		i2c4 = &s2mpb02_sub_i2c;
+		i2c5 = &touchkey_i2c;
+		i2c6 = &keypad_i2c;
+		i2c7 = &spk_amp_i2c;
+		i2c8 = &iris_prox_i2c;
+		i2c9 = &qupv3_se4_i2c;
+		i2c10 = &qupv3_se7_i2c;
+		i2c11 = &qupv3_se11_i2c;
+		i2c12 = &qupv3_se14_i2c;
+	};
+};
+
 &firmware {
 	android {
 		/delete-node/ vbmeta;
