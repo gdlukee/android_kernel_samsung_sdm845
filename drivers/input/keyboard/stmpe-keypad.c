@@ -11,7 +11,11 @@
 #include <linux/interrupt.h>
 #include <linux/platform_device.h>
 #include <linux/input/matrix_keypad.h>
+#include <linux/leds.h>
 #include <linux/mfd/stmpe.h>
+#include <linux/mutex.h>
+#include <linux/regulator/consumer.h>
+#include <linux/workqueue.h>
 
 /* These are at the same addresses in all STMPE variants */
 #define STMPE_KPC_COL			0x60
@@ -157,6 +161,14 @@ static const struct stmpe_keypad_variant stmpe_keypad_variants[] = {
  * @rows: bitmask for the rows
  * @cols: bitmask for the columns
  * @keymap: the keymap
+ * @led: optional backlight, an on/off switch of @led_supply
+ * @led_supply: backlight supply
+ * @led_lock: protects @led_on and @led_enabled
+ * @led_on: backlight state requested through @led
+ * @led_enabled: whether @led_supply is enabled by us
+ * @lid_handler: follows SW_LID; the keypad sits under the lid
+ * @lid_work: applies a lid state change to the backlight
+ * @lid_closed: last SW_LID state
  */
 struct stmpe_keypad {
 	struct stmpe *stmpe;
@@ -168,6 +180,16 @@ struct stmpe_keypad {
 	unsigned int rows;
 	unsigned int cols;
 	unsigned short keymap[STMPE_KEYPAD_KEYMAP_MAX_SIZE];
+
+	struct led_classdev led;
+	struct regulator *led_supply;
+	struct mutex led_lock;
+	bool led_on;
+	bool led_enabled;
+
+	struct input_handler lid_handler;
+	struct work_struct lid_work;
+	bool lid_closed;
 };
 
 static bool stmpe_keypad_is_1801(const struct stmpe_keypad *keypad)
@@ -432,6 +454,186 @@ static void stmpe_keypad_fill_used_pins(struct stmpe_keypad *keypad,
 	}
 }
 
+/* The backlight stays off while the lid covers the keypad */
+static int stmpe_keypad_led_apply(struct stmpe_keypad *keypad)
+{
+	bool enable = keypad->led_on && !READ_ONCE(keypad->lid_closed);
+	int ret;
+
+	lockdep_assert_held(&keypad->led_lock);
+
+	if (enable == keypad->led_enabled)
+		return 0;
+
+	if (enable)
+		ret = regulator_enable(keypad->led_supply);
+	else
+		ret = regulator_disable(keypad->led_supply);
+	if (ret)
+		return ret;
+
+	keypad->led_enabled = enable;
+
+	return 0;
+}
+
+static int stmpe_keypad_led_set(struct led_classdev *led,
+				enum led_brightness brightness)
+{
+	struct stmpe_keypad *keypad =
+		container_of(led, struct stmpe_keypad, led);
+	int ret;
+
+	mutex_lock(&keypad->led_lock);
+	keypad->led_on = brightness != LED_OFF;
+	ret = stmpe_keypad_led_apply(keypad);
+	mutex_unlock(&keypad->led_lock);
+
+	return ret;
+}
+
+static void stmpe_keypad_lid_work(struct work_struct *work)
+{
+	struct stmpe_keypad *keypad =
+		container_of(work, struct stmpe_keypad, lid_work);
+	int ret;
+
+	mutex_lock(&keypad->led_lock);
+	ret = stmpe_keypad_led_apply(keypad);
+	mutex_unlock(&keypad->led_lock);
+
+	if (ret)
+		dev_err(keypad->led.dev,
+			"failed to switch the backlight: %d\n", ret);
+}
+
+static void stmpe_keypad_lid_event(struct input_handle *handle,
+				   unsigned int type, unsigned int code,
+				   int value)
+{
+	struct stmpe_keypad *keypad = handle->private;
+
+	if (type != EV_SW || code != SW_LID)
+		return;
+
+	WRITE_ONCE(keypad->lid_closed, !!value);
+	queue_work(system_freezable_wq, &keypad->lid_work);
+}
+
+static int stmpe_keypad_lid_connect(struct input_handler *handler,
+				    struct input_dev *dev,
+				    const struct input_device_id *id)
+{
+	struct stmpe_keypad *keypad = handler->private;
+	struct input_handle *handle;
+	int ret;
+
+	handle = kzalloc(sizeof(*handle), GFP_KERNEL);
+	if (!handle)
+		return -ENOMEM;
+
+	handle->dev = dev;
+	handle->handler = handler;
+	handle->name = "stmpe_keypad_lid";
+	handle->private = keypad;
+
+	ret = input_register_handle(handle);
+	if (ret)
+		goto err_free;
+
+	ret = input_open_device(handle);
+	if (ret)
+		goto err_unregister;
+
+	WRITE_ONCE(keypad->lid_closed, test_bit(SW_LID, dev->sw));
+	queue_work(system_freezable_wq, &keypad->lid_work);
+
+	return 0;
+
+err_unregister:
+	input_unregister_handle(handle);
+err_free:
+	kfree(handle);
+	return ret;
+}
+
+static void stmpe_keypad_lid_disconnect(struct input_handle *handle)
+{
+	input_close_device(handle);
+	input_unregister_handle(handle);
+	kfree(handle);
+}
+
+static const struct input_device_id stmpe_keypad_lid_ids[] = {
+	{
+		.flags = INPUT_DEVICE_ID_MATCH_EVBIT |
+			 INPUT_DEVICE_ID_MATCH_SWBIT,
+		.evbit = { BIT_MASK(EV_SW) },
+		.swbit = { [BIT_WORD(SW_LID)] = BIT_MASK(SW_LID) },
+	},
+	{ },
+};
+
+static void stmpe_keypad_lid_unregister(void *data)
+{
+	struct stmpe_keypad *keypad = data;
+
+	input_unregister_handler(&keypad->lid_handler);
+	cancel_work_sync(&keypad->lid_work);
+}
+
+/* Runs after the LED and the lid handler are gone */
+static void stmpe_keypad_led_release(void *data)
+{
+	struct stmpe_keypad *keypad = data;
+
+	if (keypad->led_enabled)
+		regulator_disable(keypad->led_supply);
+}
+
+static int stmpe_keypad_led_init(struct stmpe_keypad *keypad,
+				 struct device *dev)
+{
+	int ret;
+
+	keypad->led_supply = devm_regulator_get_optional(dev, "led");
+	if (IS_ERR(keypad->led_supply)) {
+		ret = PTR_ERR(keypad->led_supply);
+		return ret == -ENODEV ? 0 : ret;
+	}
+
+	mutex_init(&keypad->led_lock);
+	INIT_WORK(&keypad->lid_work, stmpe_keypad_lid_work);
+
+	ret = devm_add_action_or_reset(dev, stmpe_keypad_led_release, keypad);
+	if (ret)
+		return ret;
+
+	keypad->led.name = "button-backlight";
+	of_property_read_string(dev->of_node, "st,led-label",
+				&keypad->led.name);
+	keypad->led.max_brightness = 1;
+	keypad->led.brightness_set_blocking = stmpe_keypad_led_set;
+
+	ret = devm_led_classdev_register(dev, &keypad->led);
+	if (ret)
+		return ret;
+
+	keypad->lid_handler.event = stmpe_keypad_lid_event;
+	keypad->lid_handler.connect = stmpe_keypad_lid_connect;
+	keypad->lid_handler.disconnect = stmpe_keypad_lid_disconnect;
+	keypad->lid_handler.name = "stmpe_keypad_lid";
+	keypad->lid_handler.id_table = stmpe_keypad_lid_ids;
+	keypad->lid_handler.private = keypad;
+
+	ret = input_register_handler(&keypad->lid_handler);
+	if (ret)
+		return ret;
+
+	return devm_add_action_or_reset(dev, stmpe_keypad_lid_unregister,
+					keypad);
+}
+
 static int stmpe_keypad_probe(struct platform_device *pdev)
 {
 	struct stmpe *stmpe = dev_get_drvdata(pdev->dev.parent);
@@ -458,6 +660,14 @@ static int stmpe_keypad_probe(struct platform_device *pdev)
 	of_property_read_u32(np, "debounce-interval", &keypad->debounce_ms);
 	of_property_read_u32(np, "st,scan-count", &keypad->scan_count);
 	keypad->no_autorepeat = of_property_read_bool(np, "st,no-autorepeat");
+
+	error = stmpe_keypad_led_init(keypad, &pdev->dev);
+	if (error) {
+		if (error != -EPROBE_DEFER)
+			dev_err(&pdev->dev,
+				"failed to set up the backlight: %d\n", error);
+		return error;
+	}
 
 	input = devm_input_allocate_device(&pdev->dev);
 	if (!input)
