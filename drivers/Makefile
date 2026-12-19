@@ -199,3 +199,4 @@ obj-$(CONFIG_VBUS_NOTIFIER)	+= staging/samsung/sec_notifier/
 obj-$(CONFIG_USE_MUIC)		+= muic/
 obj-$(CONFIG_CCIC_NOTIFIER)	+= ccic/
 obj-$(CONFIG_BATTERY_SAMSUNG_V2)	+= battery_v2/
+obj-$(CONFIG_FINGERPRINT_ET5XX)	+= fingerprint/

@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config FINGERPRINT_ET5XX
+	tristate "Egis ET5xx fingerprint sensor"
+	depends on OF && PINCTRL
+	help
+	  Power and interrupt control for the Egis ET5xx fingerprint sensors of
+	  Samsung devices. The sensor data goes through a trusted application,
+	  the kernel never talks to the sensor over SPI.
