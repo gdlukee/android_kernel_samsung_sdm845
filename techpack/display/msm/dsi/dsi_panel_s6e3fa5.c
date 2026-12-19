@@ -15,8 +15,10 @@
 #include <linux/slab.h>
 #include <video/mipi_display.h>
 
+#include "dsi_mdnie.h"
 #include "dsi_panel.h"
 #include "dsi_panel_s6e3fa5.h"
+#include "dsi_panel_s6e3fa5_mdnie.h"
 
 #define MCS_GLOBAL_PARAM	0xb0
 #define MCS_AID			0xb1
@@ -76,6 +78,8 @@ struct s6e3fa5_cal {
 	u8 elvss_otp[2];
 	u8 gamma[S6E3FA5_NUM_STEPS][S6E3FA5_GAMMA_LEN];
 	u8 hbm_gamma[S6E3FA5_NUM_HBM_STEPS][S6E3FA5_GAMMA_LEN];
+	/* mDNIe white point tune, 0 if the color coordinates are unknown */
+	int white_tune;
 };
 
 struct s6e3fa5_bl {
@@ -610,6 +614,68 @@ static const u8 s6e3fa5_update_end[] = { MCS_UPDATE, 0x00 };
 /* NOP packet that keeps the update writes >100 ns apart in a batch */
 static const u8 s6e3fa5_update_delay[60];
 
+static const struct dsi_mdnie_data s6e3fa5_mdnie_data = {
+	.tune = s6e3fa5_mdnie_tune,
+	.bypass = &DSI_BYPASS_MDNIE,
+	.negative = &DSI_NEGATIVE_MDNIE,
+	.color_blind = &DSI_COLOR_BLIND_MDNIE,
+	.curtain = &DSI_SCREEN_CURTAIN_MDNIE,
+	.grayscale = &DSI_GRAYSCALE_MDNIE,
+	.grayscale_negative = &DSI_GRAYSCALE_NEGATIVE_MDNIE,
+	.hbm_ce = &DSI_HBM_CE_MDNIE,
+	.key_on = s6e3fa5_key_on,
+	.key_off = s6e3fa5_key_off,
+	.key_len = sizeof(s6e3fa5_key_on),
+	.white = {
+		[MDNIE_RED] = S6E3FA5_MDNIE_WHITE_RED,
+		[MDNIE_GREEN] = S6E3FA5_MDNIE_WHITE_GREEN,
+		[MDNIE_BLUE] = S6E3FA5_MDNIE_WHITE_BLUE,
+	},
+	.color_blind_offset = S6E3FA5_MDNIE_COLOR_BLIND,
+};
+
+/*
+ * mDNIe white point for the color coordinates of a panel, by the tune number
+ * from s6e3fa5_white_tune()
+ */
+#define S6E3FA5_NUM_WHITE_TUNES	10
+
+static const u8 s6e3fa5_white_normal[S6E3FA5_NUM_WHITE_TUNES][MDNIE_NUM_COLORS] = {
+	{ 0xff, 0xff, 0xff },
+	{ 0xff, 0xfb, 0xfb },
+	{ 0xff, 0xfd, 0xff },
+	{ 0xfb, 0xfa, 0xff },
+	{ 0xff, 0xfe, 0xfc },
+	{ 0xff, 0xff, 0xff },
+	{ 0xfb, 0xfc, 0xff },
+	{ 0xfd, 0xff, 0xfa },
+	{ 0xfd, 0xff, 0xfd },
+	{ 0xfb, 0xff, 0xff },
+};
+
+/* sRGB based modes */
+static const u8 s6e3fa5_white_srgb[S6E3FA5_NUM_WHITE_TUNES][MDNIE_NUM_COLORS] = {
+	{ 0xff, 0xff, 0xff },
+	{ 0xff, 0xf3, 0xeb },
+	{ 0xff, 0xf4, 0xef },
+	{ 0xff, 0xf6, 0xf3 },
+	{ 0xff, 0xf7, 0xec },
+	{ 0xff, 0xf7, 0xef },
+	{ 0xff, 0xf9, 0xf3 },
+	{ 0xff, 0xf9, 0xec },
+	{ 0xff, 0xfa, 0xef },
+	{ 0xff, 0xfc, 0xf4 },
+};
+
+static const u8 (*const s6e3fa5_white[MDNIE_MODE_MAX])[MDNIE_NUM_COLORS] = {
+	[MDNIE_MODE_DYNAMIC] = s6e3fa5_white_srgb,
+	[MDNIE_MODE_STANDARD] = s6e3fa5_white_srgb,
+	[MDNIE_MODE_NATURAL] = s6e3fa5_white_srgb,
+	[MDNIE_MODE_MOVIE] = s6e3fa5_white_normal,
+	[MDNIE_MODE_AUTO] = s6e3fa5_white_normal,
+	[MDNIE_MODE_READING] = s6e3fa5_white_normal,
+};
+
 static int s6e3fa5_send(struct dsi_panel *panel,
 			const struct s6e3fa5_cmd *cmds, size_t count)
 {
@@ -938,6 +1004,73 @@ static int s6e3fa5_read_calibration(struct dsi_panel *panel, u8 *mtp,
 	return ret;
 }
 
+/* Areas of the CIE 1931 color coordinates of the panel white */
+static int s6e3fa5_white_tune(int x, int y)
+{
+	int f1 = y - 353 * x / 326 + 30;
+	int f2 = y - 20 * x / 19 - 14;
+	int f3 = y + 185 * x / 42 - 16412;
+	int f4 = y + 337 * x / 106 - 12601;
+
+	if (f1 > 0) {
+		if (f3 > 0)
+			return 3;
+		return f4 < 0 ? 1 : 2;
+	}
+	if (f2 < 0) {
+		if (f3 > 0)
+			return 9;
+		return f4 < 0 ? 7 : 8;
+	}
+	if (f3 > 0)
+		return 6;
+	return f4 < 0 ? 4 : 5;
+}
+
+static int s6e3fa5_read_white_tune(struct dsi_panel *panel)
+{
+	const struct s6e3fa5_cmd key_on = S6E3FA5_CMD(s6e3fa5_key_on);
+	const struct s6e3fa5_cmd key_off = S6E3FA5_CMD(s6e3fa5_key_off);
+	u8 coord[4];
+	int x, y, rc, ret;
+
+	rc = s6e3fa5_send(panel, &key_on, 1);
+	if (rc)
+		return rc;
+
+	rc = s6e3fa5_read(panel, MIPI_DCS_READ_DDB_START, 0, coord,
+			  sizeof(coord));
+
+	ret = s6e3fa5_send(panel, &key_off, 1);
+	if (rc)
+		return rc;
+	if (ret)
+		return ret;
+
+	x = coord[0] << 8 | coord[1];
+	y = coord[2] << 8 | coord[3];
+	ret = s6e3fa5_white_tune(x, y);
+	DSI_INFO("[%s] %s panel white at %d, %d: mDNIe tune %d\n",
+		 panel->name, panel->sel ? "outer" : "inner", x, y, ret);
+
+	return ret;
+}
+
+static void s6e3fa5_set_white(struct dsi_panel *panel,
+			      const struct s6e3fa5_cal *cal)
+{
+	u8 white[MDNIE_MODE_MAX][MDNIE_NUM_COLORS];
+	int mode;
+
+	if (!cal->white_tune)
+		return;
+
+	for (mode = 0; mode < MDNIE_MODE_MAX; mode++)
+		memcpy(white[mode], s6e3fa5_white[mode][cal->white_tune],
+		       MDNIE_NUM_COLORS);
+	dsi_mdnie_set_white(panel->mdnie, panel->sel, &white[0][0]);
+}
+
 static int s6e3fa5_calibrate(struct dsi_panel *panel, struct s6e3fa5_cal *cal)
 {
 	u8 mtp[S6E3FA5_GAMMA_LEN], hbm[S6E3FA5_HBM_MTP_LEN];
@@ -947,6 +1080,13 @@ static int s6e3fa5_calibrate(struct dsi_panel *panel, struct s6e3fa5_cal *cal)
 	rc = s6e3fa5_read_calibration(panel, mtp, cal->elvss_otp, hbm);
 	if (rc)
 		return rc;
+
+	/* mDNIe keeps the white point of its settings without it */
+	rc = s6e3fa5_read_white_tune(panel);
+	if (rc < 0)
+		DSI_ERR("[%s] failed to read color coordinates, rc=%d\n",
+			panel->name, rc);
+	cal->white_tune = max(rc, 0);
 
 	sd = kzalloc(sizeof(*sd), GFP_KERNEL);
 	if (!sd)
@@ -1055,14 +1195,23 @@ static int s6e3fa5_apply(struct dsi_panel *panel, struct s6e3fa5_bl *bl,
 			return rc;
 		}
 		cal->valid = true;
+		s6e3fa5_set_white(panel, cal);
 	}
 
 	if (level >= S6E3FA5_HBM_MIN_LEVEL)
-		return s6e3fa5_set_hbm(panel, cal,
-				       min_t(u32, level, S6E3FA5_HBM_MAX_LEVEL));
+		rc = s6e3fa5_set_hbm(panel, cal,
+				     min_t(u32, level, S6E3FA5_HBM_MAX_LEVEL));
+	else
+		rc = s6e3fa5_set_normal(panel, cal,
+					min_t(u32, level, S6E3FA5_MAX_LEVEL));
+	if (rc)
+		return rc;
 
-	return s6e3fa5_set_normal(panel, cal,
-				  min_t(u32, level, S6E3FA5_MAX_LEVEL));
+	/* The mDNIe color enhancement follows high brightness mode */
+	dsi_mdnie_set_hbm(panel->mdnie, level >= S6E3FA5_HBM_MIN_LEVEL);
+	dsi_mdnie_sync(panel->mdnie);
+
+	return 0;
 }
 
 static bool s6e3fa5_lpm_dim(u32 level)
@@ -1141,6 +1290,15 @@ int dsi_panel_s6e3fa5_bl_register(struct dsi_panel *panel)
 	if (!bl)
 		return -ENOMEM;
 
+	panel->mdnie = dsi_mdnie_create(panel, &s6e3fa5_mdnie_data);
+	if (IS_ERR(panel->mdnie)) {
+		int rc = PTR_ERR(panel->mdnie);
+
+		panel->mdnie = NULL;
+		kfree(bl);
+		return rc;
+	}
+
 	bl->level = S6E3FA5_MAX_LEVEL;
 	panel->bl_config.s6e3fa5 = bl;
 
@@ -1149,6 +1307,8 @@ int dsi_panel_s6e3fa5_bl_register(struct dsi_panel *panel)
 
 void dsi_panel_s6e3fa5_bl_unregister(struct dsi_panel *panel)
 {
+	dsi_mdnie_destroy(panel->mdnie);
+	panel->mdnie = NULL;
 	kfree(panel->bl_config.s6e3fa5);
 	panel->bl_config.s6e3fa5 = NULL;
 }
@@ -1165,6 +1325,7 @@ int dsi_panel_s6e3fa5_enable(struct dsi_panel *panel)
 	/* The panel was reset */
 	bl->lpm = false;
 	bl->blanked = false;
+	dsi_mdnie_reset(panel->mdnie);
 
 	return s6e3fa5_apply(panel, bl, bl->level);
 }
@@ -1187,7 +1348,13 @@ int dsi_panel_s6e3fa5_set_lpm(struct dsi_panel *panel, bool enable)
 			rc = s6e3fa5_send_dcs(panel, MIPI_DCS_SET_DISPLAY_OFF);
 		else
 			rc = s6e3fa5_set_lpm(panel, bl->level);
+		if (!rc) {
+			dsi_mdnie_set_lpm(panel->mdnie, true);
+			dsi_mdnie_sync(panel->mdnie);
+		}
 	} else {
+		/* Sent with the brightness, before the display is on */
+		dsi_mdnie_set_lpm(panel->mdnie, false);
 		if (bl->blanked) {
 			rc = s6e3fa5_apply(panel, bl, bl->level);
 			if (!rc)
@@ -1198,6 +1365,8 @@ int dsi_panel_s6e3fa5_set_lpm(struct dsi_panel *panel, bool enable)
 			if (!rc)
 				rc = s6e3fa5_apply(panel, bl, bl->level);
 		}
+		if (rc)
+			dsi_mdnie_set_lpm(panel->mdnie, true);
 	}
 	if (!rc)
 		bl->lpm = enable;

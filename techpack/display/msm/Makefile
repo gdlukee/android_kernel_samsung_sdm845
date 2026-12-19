@@ -99,6 +99,7 @@ msm_drm-$(CONFIG_DRM_MSM_DSI) += dsi/dsi_phy.o \
 	dsi/dsi_display.o \
 	dsi/dsi_panel.o \
 	dsi/dsi_panel_s6e3fa5.o \
+	dsi/dsi_mdnie.o \
 	dsi/dsi_display_flip.o \
 	dsi/dsi_clk_manager.o \
 	dsi/dsi_display_test.o \

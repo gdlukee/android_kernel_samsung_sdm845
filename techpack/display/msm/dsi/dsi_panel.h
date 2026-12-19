@@ -113,6 +113,7 @@ struct dsi_panel_phy_props {
 };
 
 struct s6e3fa5_bl;
+struct dsi_mdnie;
 
 struct dsi_backlight_config {
 	enum dsi_backlight_type type;
@@ -188,6 +189,8 @@ struct dsi_panel {
 	struct drm_panel drm_panel;
 	/* Panel routed to the interface when there are two: 0 or 1 */
 	int sel;
+	/* Color processing of Samsung display driver ICs */
+	struct dsi_mdnie *mdnie;
 	struct mipi_dsi_host *host;
 	struct device *parent;
 

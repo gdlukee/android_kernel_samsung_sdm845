@@ -21,6 +21,7 @@
 #include "sde_dbg.h"
 #include "dsi_parser.h"
 #include "dsi_display_flip.h"
+#include "dsi_mdnie.h"
 
 #define to_dsi_display(x) container_of(x, struct dsi_display, host)
 #define INT_BASE_10 10
@@ -5227,6 +5228,15 @@ static int dsi_display_bind(struct device *dev,
 		rc = 0;
 	}
 
+	if (display->panel->mdnie) {
+		rc = dsi_mdnie_register(display->panel->mdnie, display);
+		if (rc) {
+			DSI_ERR("[%s] failed to register mDNIe, rc=%d\n",
+				display->name, rc);
+			rc = 0;
+		}
+	}
+
 	goto error;
 
 error_host_deinit:
@@ -5273,6 +5283,8 @@ static void dsi_display_unbind(struct device *dev,
 	}
 
 	dsi_display_flip_deinit(display);
+	if (display->panel->mdnie)
+		dsi_mdnie_unregister(display->panel->mdnie);
 
 	mutex_lock(&display->display_lock);
 
