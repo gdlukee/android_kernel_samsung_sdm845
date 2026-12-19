@@ -24,10 +24,13 @@
 #define MCS_ACL_OPR		0xb4
 #define MCS_ELVSS		0xb5
 #define MCS_MTP			0xc8
+#define MCS_LPM_CTRL		0xbb
 #define MCS_GAMMA		0xca
 #define MCS_LEVEL1_KEY		0xf0
 #define MCS_VINT		0xf4
 #define MCS_UPDATE		0xf7
+#define MCS_LEVEL2_KEY		0xfc
+#define MCS_LTPS_EQ		0xfd
 
 #define S6E3FA5_NUM_STEPS	74
 #define S6E3FA5_NUM_HBM_STEPS	8
@@ -77,6 +80,9 @@ struct s6e3fa5_cal {
 
 struct s6e3fa5_bl {
 	u32 level;
+	/* Dozing: in the low power (HLPM) mode, or blanked on the inner panel */
+	bool lpm;
+	bool blanked;
 	/* Indexed by dsi_panel.sel on devices with two panels */
 	struct s6e3fa5_cal cal[2];
 };
@@ -583,6 +589,21 @@ static const u8 s6e3fa5_hbm_aid[] = { MCS_AID, 0x80, 0x10 };
 static const u8 s6e3fa5_hbm_vint[] = { MCS_VINT, 0xdb, 0x1e };
 static const u8 s6e3fa5_hbm_ctrl[] = { MIPI_DCS_WRITE_CONTROL_DISPLAY, 0x00 };
 
+static const u8 s6e3fa5_key2_on[] = { MCS_LEVEL2_KEY, 0x5a, 0x5a };
+static const u8 s6e3fa5_key2_off[] = { MCS_LEVEL2_KEY, 0xa5, 0xa5 };
+
+/* HLPM at 2 or 60 cd, the panel refreshes itself from its frame memory */
+static const u8 s6e3fa5_hlpm_2nit_ctrl[] = { MCS_LPM_CTRL, 0x54 };
+static const u8 s6e3fa5_hlpm_2nit_on[] = { MIPI_DCS_WRITE_CONTROL_DISPLAY, 0x03 };
+static const u8 s6e3fa5_hlpm_60nit_ctrl[] = { MCS_LPM_CTRL, 0x14 };
+static const u8 s6e3fa5_hlpm_60nit_on[] = { MIPI_DCS_WRITE_CONTROL_DISPLAY, 0x02 };
+static const u8 s6e3fa5_lpm_off[] = { MIPI_DCS_WRITE_CONTROL_DISPLAY, 0x00 };
+static const u8 s6e3fa5_ltps_eq_offset[] = { MCS_GLOBAL_PARAM, 0x23 };
+static const u8 s6e3fa5_ltps_eq[] = { MCS_LTPS_EQ, 0x41, 0x01 };
+
+/* Levels up to this luminance use the 2 cd HLPM */
+#define S6E3FA5_LPM_2NIT_MAX_CD	10
+
 /* Applies the gamma and AID written since the last update */
 static const u8 s6e3fa5_update[] = { MCS_UPDATE, 0x03 };
 static const u8 s6e3fa5_update_end[] = { MCS_UPDATE, 0x00 };
@@ -1044,6 +1065,74 @@ static int s6e3fa5_apply(struct dsi_panel *panel, struct s6e3fa5_bl *bl,
 				  min_t(u32, level, S6E3FA5_MAX_LEVEL));
 }
 
+static bool s6e3fa5_lpm_dim(u32 level)
+{
+	int i;
+
+	if (level > S6E3FA5_MAX_LEVEL)
+		return false;
+
+	for (i = 0; s6e3fa5_steps[i].max_level < level; i++)
+		;
+
+	return s6e3fa5_steps[i].cd <= S6E3FA5_LPM_2NIT_MAX_CD;
+}
+
+static int s6e3fa5_set_lpm(struct dsi_panel *panel, u32 level)
+{
+	bool dim = s6e3fa5_lpm_dim(level);
+	const struct s6e3fa5_cmd cmds[] = {
+		S6E3FA5_CMD(s6e3fa5_key_on),
+		S6E3FA5_CMD(s6e3fa5_key2_on),
+		{ dim ? s6e3fa5_hlpm_2nit_ctrl : s6e3fa5_hlpm_60nit_ctrl,
+		  sizeof(s6e3fa5_hlpm_60nit_ctrl) },
+		{ dim ? s6e3fa5_hlpm_2nit_on : s6e3fa5_hlpm_60nit_on,
+		  sizeof(s6e3fa5_hlpm_60nit_on) },
+		S6E3FA5_CMD(s6e3fa5_ltps_eq_offset),
+		S6E3FA5_CMD(s6e3fa5_ltps_eq),
+		S6E3FA5_CMD(s6e3fa5_update),
+		S6E3FA5_CMD(s6e3fa5_update_delay),
+		S6E3FA5_CMD(s6e3fa5_update_end),
+		S6E3FA5_CMD(s6e3fa5_key2_off),
+		S6E3FA5_CMD(s6e3fa5_key_off),
+	};
+
+	return s6e3fa5_send(panel, cmds, ARRAY_SIZE(cmds));
+}
+
+static int s6e3fa5_send_dcs(struct dsi_panel *panel, u8 cmd)
+{
+	const struct mipi_dsi_host_ops *ops = panel->host->ops;
+	struct mipi_dsi_msg msg = {
+		.channel = panel->mipi_device.channel,
+		.type = MIPI_DSI_DCS_SHORT_WRITE,
+		.tx_buf = &cmd,
+		.tx_len = 1,
+		.flags = MIPI_DSI_MSG_LASTCOMMAND,
+	};
+	ssize_t rc;
+
+	rc = ops->transfer(panel->host, &msg);
+
+	return rc < 0 ? rc : 0;
+}
+
+static int s6e3fa5_exit_lpm(struct dsi_panel *panel)
+{
+	static const struct s6e3fa5_cmd cmds[] = {
+		S6E3FA5_CMD(s6e3fa5_key_on),
+		S6E3FA5_CMD(s6e3fa5_key2_on),
+		S6E3FA5_CMD(s6e3fa5_lpm_off),
+		S6E3FA5_CMD(s6e3fa5_update),
+		S6E3FA5_CMD(s6e3fa5_update_delay),
+		S6E3FA5_CMD(s6e3fa5_update_end),
+		S6E3FA5_CMD(s6e3fa5_key2_off),
+		S6E3FA5_CMD(s6e3fa5_key_off),
+	};
+
+	return s6e3fa5_send(panel, cmds, ARRAY_SIZE(cmds));
+}
+
 int dsi_panel_s6e3fa5_bl_register(struct dsi_panel *panel)
 {
 	struct s6e3fa5_bl *bl;
@@ -1073,7 +1162,53 @@ int dsi_panel_s6e3fa5_enable(struct dsi_panel *panel)
 {
 	struct s6e3fa5_bl *bl = panel->bl_config.s6e3fa5;
 
+	/* The panel was reset */
+	bl->lpm = false;
+	bl->blanked = false;
+
 	return s6e3fa5_apply(panel, bl, bl->level);
+}
+
+int dsi_panel_s6e3fa5_set_lpm(struct dsi_panel *panel, bool enable)
+{
+	struct s6e3fa5_bl *bl = panel->bl_config.s6e3fa5;
+	int rc;
+
+	if (enable == bl->lpm)
+		return 0;
+
+	if (enable) {
+		/*
+		 * AOD is for the outer panel only: blank the inner one, closing
+		 * the lid moves the doze mode to the outer panel.
+		 */
+		bl->blanked = !panel->sel;
+		if (bl->blanked)
+			rc = s6e3fa5_send_dcs(panel, MIPI_DCS_SET_DISPLAY_OFF);
+		else
+			rc = s6e3fa5_set_lpm(panel, bl->level);
+	} else {
+		if (bl->blanked) {
+			rc = s6e3fa5_apply(panel, bl, bl->level);
+			if (!rc)
+				rc = s6e3fa5_send_dcs(panel,
+						      MIPI_DCS_SET_DISPLAY_ON);
+		} else {
+			rc = s6e3fa5_exit_lpm(panel);
+			if (!rc)
+				rc = s6e3fa5_apply(panel, bl, bl->level);
+		}
+	}
+	if (!rc)
+		bl->lpm = enable;
+	else if (enable)
+		bl->blanked = false;
+
+	DSI_DEBUG("[%s] doze %s on the %s panel%s, rc=%d\n", panel->name,
+		  enable ? "enter" : "exit", panel->sel ? "outer" : "inner",
+		  bl->blanked ? " (blanked)" : "", rc);
+
+	return rc;
 }
 
 int dsi_panel_s6e3fa5_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
@@ -1083,6 +1218,10 @@ int dsi_panel_s6e3fa5_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 	/* Level 0 is set before the panel is turned off */
 	if (bl_lvl)
 		bl->level = bl_lvl;
+
+	if (bl->lpm)
+		return bl_lvl && !bl->blanked ?
+			s6e3fa5_set_lpm(panel, bl_lvl) : 0;
 
 	return s6e3fa5_apply(panel, bl, bl_lvl);
 }
