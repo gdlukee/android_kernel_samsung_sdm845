@@ -2653,7 +2653,9 @@ static INLINE int dhd_check_module_mac(dhd_pub_t *dhdp) { return 0; }
 int dhd_read_cis(dhd_pub_t *dhdp);
 void dhd_clear_cis(dhd_pub_t *dhdp);
 #if defined(SUPPORT_MULTIPLE_MODULE_CIS) && defined(USE_CID_CHECK)
-/* bool dhd_check_module(char *module_name); */
+#ifdef DHD_EXPORT_CNTL_FILE
+bool dhd_check_module(char *module_name);
+#endif /* DHD_EXPORT_CNTL_FILE */
 extern int dhd_check_module_b85a(void);
 extern int dhd_check_module_b90(void);
 #define BCM4359_MODULE_TYPE_B90B 1
