@@ -1698,6 +1698,10 @@ static int __init msm_pil_init(void)
 		pr_err("SMEM is not initialized.\n");
 		return -EPROBE_DEFER;
 	}
+	if (IS_ERR(g_md_toc)) {
+		pr_info("Minidump: no global ToC in SMEM\n");
+		g_md_toc = NULL;
+	}
 
 	pil_wq = alloc_workqueue("pil_workqueue", WQ_HIGHPRI | WQ_UNBOUND, 0);
 	if (!pil_wq)
