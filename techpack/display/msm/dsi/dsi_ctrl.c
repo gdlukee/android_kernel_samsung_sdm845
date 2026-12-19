@@ -1245,6 +1245,28 @@ static u32 calculate_schedule_line(struct dsi_ctrl *dsi_ctrl, u32 flags)
 	return line_no;
 }
 
+/*
+ * A command sent in the middle of a command mode frame can stall the frame: it
+ * never completes, and the display engine goes on reading its buffers after
+ * they are freed.
+ */
+static void dsi_ctrl_wait_for_cmd_mode_frame(struct dsi_ctrl *dsi_ctrl)
+{
+	u32 retries = 400; /* about 2 frames */
+
+	if (dsi_ctrl->host_config.panel_mode != DSI_OP_CMD_MODE ||
+	    !dsi_ctrl->hw.ops.is_cmd_mode_mdp_busy)
+		return;
+
+	while (dsi_ctrl->hw.ops.is_cmd_mode_mdp_busy(&dsi_ctrl->hw)) {
+		if (!retries--) {
+			DSI_CTRL_ERR(dsi_ctrl, "timed out waiting for a frame\n");
+			break;
+		}
+		usleep_range(80, 120);
+	}
+}
+
 static void dsi_kickoff_msg_tx(struct dsi_ctrl *dsi_ctrl,
 				const struct mipi_dsi_msg *msg,
 				struct dsi_ctrl_cmd_dma_fifo_info *cmd,
@@ -1297,6 +1319,7 @@ static void dsi_kickoff_msg_tx(struct dsi_ctrl *dsi_ctrl,
 
 	if (!(flags & DSI_CTRL_CMD_DEFER_TRIGGER)) {
 		dsi_ctrl_wait_for_video_done(dsi_ctrl);
+		dsi_ctrl_wait_for_cmd_mode_frame(dsi_ctrl);
 		dsi_ctrl_mask_overflow(dsi_ctrl, true);
 
 		atomic_set(&dsi_ctrl->dma_irq_trig, 0);

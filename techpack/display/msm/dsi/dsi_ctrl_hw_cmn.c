@@ -1557,6 +1557,11 @@ u32 dsi_ctrl_hw_cmn_get_hw_version(struct dsi_ctrl_hw *ctrl)
 	return reg;
 }
 
+bool dsi_ctrl_hw_cmn_is_cmd_mode_mdp_busy(struct dsi_ctrl_hw *ctrl)
+{
+	return DSI_R32(ctrl, DSI_STATUS) & BIT(2);
+}
+
 int dsi_ctrl_hw_cmn_wait_for_cmd_mode_mdp_idle(struct dsi_ctrl_hw *ctrl)
 {
 	int rc = 0, val = 0;

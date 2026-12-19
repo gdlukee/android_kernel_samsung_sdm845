@@ -821,6 +821,13 @@ struct dsi_ctrl_hw_ops {
 	int (*wait_for_cmd_mode_mdp_idle)(struct dsi_ctrl_hw *ctrl);
 
 	/**
+	 * is_cmd_mode_mdp_busy() - whether the command mode engine is sending
+	 *                          data from the display engine
+	 * @ctrl:          Pointer to the controller host hardware.
+	 */
+	bool (*is_cmd_mode_mdp_busy)(struct dsi_ctrl_hw *ctrl);
+
+	/**
 	 * hw.ops.set_continuous_clk() - Set continuous clock
 	 * @ctrl:         Pointer to the controller host hardware.
 	 * @enable:	  Bool to control continuous clock request.
