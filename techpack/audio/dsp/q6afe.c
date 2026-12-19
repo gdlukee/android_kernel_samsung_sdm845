@@ -24,6 +24,8 @@
 #include "adsp_err.h"
 #include "q6afecal-hwdep.h"
 
+#define AFE_TOPOLOGY_ID_DSM_TX	0x10001060
+#define AFE_TOPOLOGY_ID_DSM_RX	0x10001061
 #define WAKELOCK_TIMEOUT	5000
 #define AFE_CLK_TOKEN	1024
 
@@ -3097,8 +3099,14 @@ static struct cal_block_data *afe_find_cal_topo_id_by_port(
 		&cal_type->cal_blocks) {
 		cal_block = list_entry(ptr,
 			struct cal_block_data, list);
-		/* Skip cal_block if it is already marked stale */
-		if (cal_utils_is_cal_stale(cal_block))
+		/*
+		 * Skip cal_block if it is already marked stale. The topology
+		 * on QUAT MI2S holds the speaker protection of the Samsung
+		 * boards, never start the port without it.
+		 */
+		if (cal_utils_is_cal_stale(cal_block) &&
+		    port_id != AFE_PORT_ID_QUATERNARY_MI2S_RX &&
+		    port_id != AFE_PORT_ID_QUATERNARY_MI2S_TX)
 			continue;
 		pr_info("%s: port id: 0x%x, dev_acdb_id: %d\n", __func__,
 			 port_id, this_afe.dev_acdb_id[afe_port_index]);
@@ -5485,6 +5493,26 @@ int afe_set_tws_channel_mode(u32 format, u16 port_id, u32 channel_mode)
 }
 EXPORT_SYMBOL(afe_set_tws_channel_mode);
 
+/*
+ * The Samsung boards only use the AFE topology and calibration for the
+ * speaker protection on QUAT MI2S, the stock kernel skips them on the
+ * other ports.
+ */
+static bool afe_port_needs_cal(u16 port_id)
+{
+	u32 topology_id = 0;
+
+	if (port_id != AFE_PORT_ID_QUATERNARY_MI2S_RX &&
+	    port_id != AFE_PORT_ID_QUATERNARY_MI2S_TX)
+		return false;
+
+	if (afe_get_cal_topology_id(port_id, &topology_id, AFE_TOPOLOGY_CAL))
+		return false;
+
+	return topology_id == (port_id == AFE_PORT_ID_QUATERNARY_MI2S_RX ?
+			       AFE_TOPOLOGY_ID_DSM_RX : AFE_TOPOLOGY_ID_DSM_TX);
+}
+
 static int __afe_port_start(u16 port_id, union afe_port_config *afe_config,
 			    u32 rate, u16 afe_in_channels, u16 afe_in_bit_width,
 			    union afe_enc_config_data *enc_cfg,
@@ -5568,10 +5596,12 @@ static int __afe_port_start(u16 port_id, union afe_port_config *afe_config,
 
 	/* Also send the topology id here: */
 	if (!(this_afe.afe_cal_mode[port_index] == AFE_CAL_MODE_NONE)) {
-		/* One time call: only for first time */
-		afe_send_custom_topology();
-		afe_send_port_topology_id(port_id);
-		afe_send_cal(port_id);
+		if (afe_port_needs_cal(port_id)) {
+			/* One time call: only for first time */
+			afe_send_custom_topology();
+			afe_send_port_topology_id(port_id);
+			afe_send_cal(port_id);
+		}
 		afe_send_hw_delay(port_id, rate);
 	}
 
