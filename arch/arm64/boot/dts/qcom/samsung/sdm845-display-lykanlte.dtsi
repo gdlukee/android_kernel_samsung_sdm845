@@ -5,8 +5,9 @@
 #include "dsi-panel-s6e3fa5-ams420qw01-fhd-cmd.dtsi"
 
 /*
- * Inner and outer panels share DSI0; the bootloader drives the panel
- * select line (gpio95) from the lid state and powers the matching panel.
+ * Inner and outer panels share DSI0 behind a switch (gpio95, high for the
+ * outer panel). The bootloader selects the panel from the lid state, the
+ * DSI driver then follows the lid switch.
  */
 
 &sde_dsi_active {
@@ -47,6 +48,7 @@
 
 		qcom,platform-te-gpio = <&tlmm 10 0>;
 		qcom,panel-te-source = <0>;
+		qcom,panel-sel-gpio = <&tlmm 95 0>;
 
 		vdd3-supply = <&s2mpb02_sub_l13>;
 		vddr-supply = <&s2mpb02_sub_l8>;
@@ -67,7 +69,7 @@
 	connectors = <&sde_rscc &sde_wb &sde_dsi>;
 };
 
-/* DisplayPort alt mode is managed by the MAX77705 CCIC, not described yet */
+/* DP AUX is not wired to the USB-C connector */
 &sde_dp {
 	status = "disabled";
 };
