@@ -175,11 +175,11 @@ static int send_cold_reset_cmd(struct nqx_dev *nqx_dev)
 	int ret;
 	char *cold_reset_cmd = NULL;
 
-	if (gpio_get_value(nqx_dev->firm_gpio)) {
+	if (gpio_get_value_cansleep(nqx_dev->firm_gpio)) {
 		dev_err(&nqx_dev->client->dev, "FW download in-progress\n");
 		return -EBUSY;
 	}
-	if (!gpio_get_value(nqx_dev->en_gpio)) {
+	if (!gpio_get_value_cansleep(nqx_dev->en_gpio)) {
 		dev_err(&nqx_dev->client->dev, "VEN LOW - NFCC powered off\n");
 		return -ENODEV;
 	}
@@ -267,7 +267,7 @@ static ssize_t nfc_read(struct file *filp, char __user *buf,
 
 	mutex_lock(&nqx_dev->read_mutex);
 
-	irq_gpio_val = gpio_get_value(nqx_dev->irq_gpio);
+	irq_gpio_val = gpio_get_value_cansleep(nqx_dev->irq_gpio);
 	if (irq_gpio_val == 0) {
 		if (filp->f_flags & O_NONBLOCK) {
 			dev_err(&nqx_dev->client->dev,
@@ -281,7 +281,7 @@ static ssize_t nfc_read(struct file *filp, char __user *buf,
 				nqx_dev->irq_enabled = true;
 				enable_irq(nqx_dev->client->irq);
 			}
-			if (!gpio_get_value(nqx_dev->irq_gpio)) {
+			if (!gpio_get_value_cansleep(nqx_dev->irq_gpio)) {
 				ret = wait_event_interruptible(nqx_dev->read_wq,
 					!nqx_dev->irq_enabled);
 			}
@@ -289,7 +289,7 @@ static ssize_t nfc_read(struct file *filp, char __user *buf,
 				goto err;
 			nqx_disable_irq(nqx_dev);
 
-			if (gpio_get_value(nqx_dev->irq_gpio))
+			if (gpio_get_value_cansleep(nqx_dev->irq_gpio))
 				break;
 			dev_err_ratelimited(&nqx_dev->client->dev,
 			"gpio is low, no need to read data\n");
@@ -461,10 +461,10 @@ static int sn100_ese_pwr(struct nqx_dev *nqx_dev, unsigned long arg)
 		 * it will be set as LOW
 		 */
 		nqx_dev->nfc_ven_enabled =
-			gpio_get_value(nqx_dev->en_gpio);
+			gpio_get_value_cansleep(nqx_dev->en_gpio);
 		if (!nqx_dev->nfc_ven_enabled) {
 			dev_dbg(&nqx_dev->client->dev, "eSE HAL service setting en_gpio HIGH\n");
-			gpio_set_value(nqx_dev->en_gpio, 1);
+			gpio_set_value_cansleep(nqx_dev->en_gpio, 1);
 			/* hardware dependent delay */
 			usleep_range(1000, 1100);
 		} else {
@@ -475,7 +475,7 @@ static int sn100_ese_pwr(struct nqx_dev *nqx_dev, unsigned long arg)
 	} else if (arg == ESE_POWER_OFF) {
 		if (!nqx_dev->nfc_ven_enabled) {
 			dev_dbg(&nqx_dev->client->dev, "NFC not enabled, disabling en_gpio\n");
-			gpio_set_value(nqx_dev->en_gpio, 0);
+			gpio_set_value_cansleep(nqx_dev->en_gpio, 0);
 			/* hardware dependent delay */
 			usleep_range(1000, 1100);
 		} else {
@@ -518,7 +518,7 @@ static int sn100_ese_pwr(struct nqx_dev *nqx_dev, unsigned long arg)
 		r = nqx_dev->cold_reset_status;
 	} else if (arg == ESE_POWER_STATE) {
 		// eSE power state
-		r = gpio_get_value(nqx_dev->en_gpio);
+		r = gpio_get_value_cansleep(nqx_dev->en_gpio);
 	}
 	return r;
 }
@@ -546,7 +546,7 @@ static int nqx_ese_pwr(struct nqx_dev *nqx_dev, unsigned long arg)
 		 * We want to power on the eSE and to do so we need the
 		 * eSE_pwr_req pin and the NFC_EN pin to be high
 		 */
-		if (gpio_get_value(nqx_dev->ese_gpio)) {
+		if (gpio_get_value_cansleep(nqx_dev->ese_gpio)) {
 			dev_dbg(&nqx_dev->client->dev, "ese_gpio is already high\n");
 			r = 0;
 		} else {
@@ -555,15 +555,15 @@ static int nqx_ese_pwr(struct nqx_dev *nqx_dev, unsigned long arg)
 			 * only if the eSE is not yet on
 			 */
 			nqx_dev->nfc_ven_enabled =
-					gpio_get_value(nqx_dev->en_gpio);
+					gpio_get_value_cansleep(nqx_dev->en_gpio);
 			if (!nqx_dev->nfc_ven_enabled) {
-				gpio_set_value(nqx_dev->en_gpio, 1);
+				gpio_set_value_cansleep(nqx_dev->en_gpio, 1);
 				/* hardware dependent delay */
 				usleep_range(1000, 1100);
 			}
-			gpio_set_value(nqx_dev->ese_gpio, 1);
+			gpio_set_value_cansleep(nqx_dev->ese_gpio, 1);
 			usleep_range(1000, 1100);
-			if (gpio_get_value(nqx_dev->ese_gpio)) {
+			if (gpio_get_value_cansleep(nqx_dev->ese_gpio)) {
 				dev_dbg(&nqx_dev->client->dev, "ese_gpio is enabled\n");
 				r = 0;
 			}
@@ -588,7 +588,7 @@ static int nqx_ese_pwr(struct nqx_dev *nqx_dev, unsigned long arg)
 				"%s: svdd_off_cmd_warn sent\n", __func__);
 
 			/* let's power down the eSE */
-			gpio_set_value(nqx_dev->ese_gpio, 0);
+			gpio_set_value_cansleep(nqx_dev->ese_gpio, 0);
 			dev_dbg(&nqx_dev->client->dev,
 				"%s: nqx_dev->ese_gpio set to 0\n", __func__);
 
@@ -614,11 +614,11 @@ static int nqx_ese_pwr(struct nqx_dev *nqx_dev, unsigned long arg)
 			 * In case the NFC is off,
 			 * there's no need to send the i2c commands
 			 */
-			gpio_set_value(nqx_dev->ese_gpio, 0);
+			gpio_set_value_cansleep(nqx_dev->ese_gpio, 0);
 			usleep_range(1000, 1100);
 		}
 
-		if (!gpio_get_value(nqx_dev->ese_gpio)) {
+		if (!gpio_get_value_cansleep(nqx_dev->ese_gpio)) {
 			dev_dbg(&nqx_dev->client->dev, "ese_gpio is disabled\n");
 			r = 0;
 		}
@@ -627,10 +627,10 @@ static int nqx_ese_pwr(struct nqx_dev *nqx_dev, unsigned long arg)
 			/* hardware dependent delay */
 			usleep_range(1000, 1100);
 			dev_dbg(&nqx_dev->client->dev, "disabling en_gpio\n");
-			gpio_set_value(nqx_dev->en_gpio, 0);
+			gpio_set_value_cansleep(nqx_dev->en_gpio, 0);
 		}
 	} else if (arg == 3) {
-		r = gpio_get_value(nqx_dev->ese_gpio);
+		r = gpio_get_value_cansleep(nqx_dev->ese_gpio);
 	}
 	return r;
 }
@@ -766,7 +766,7 @@ static int nfc_open(struct inode *inode, struct file *filp)
 		nqx_enable_irq(nqx_dev);
 
 		if (gpio_is_valid(nqx_dev->firm_gpio)) {
-			gpio_set_value(nqx_dev->firm_gpio, 0);
+			gpio_set_value_cansleep(nqx_dev->firm_gpio, 0);
 			usleep_range(10000, 10100);
 		}
 	}
@@ -791,7 +791,7 @@ static int nfc_close(struct inode *inode, struct file *filp)
 		nqx_disable_irq(nqx_dev);
 
 		if (gpio_is_valid(nqx_dev->firm_gpio)) {
-			gpio_set_value(nqx_dev->firm_gpio, 0);
+			gpio_set_value_cansleep(nqx_dev->firm_gpio, 0);
 			usleep_range(10000, 10100);
 		}
 	}
@@ -835,21 +835,21 @@ int nfc_ioctl_power_states(struct file *filp, unsigned long arg)
 			"gpio_set_value disable: %s: info: %p\n",
 			__func__, nqx_dev);
 		if (gpio_is_valid(nqx_dev->firm_gpio)) {
-			gpio_set_value(nqx_dev->firm_gpio, 0);
+			gpio_set_value_cansleep(nqx_dev->firm_gpio, 0);
 			usleep_range(10000, 10100);
 		}
 
 		if (gpio_is_valid(nqx_dev->ese_gpio)) {
-			if (!gpio_get_value(nqx_dev->ese_gpio)) {
+			if (!gpio_get_value_cansleep(nqx_dev->ese_gpio)) {
 				dev_dbg(&nqx_dev->client->dev, "disabling en_gpio\n");
-				gpio_set_value(nqx_dev->en_gpio, 0);
+				gpio_set_value_cansleep(nqx_dev->en_gpio, 0);
 				usleep_range(10000, 10100);
 			} else {
 				dev_dbg(&nqx_dev->client->dev, "keeping en_gpio high\n");
 			}
 		} else {
 			dev_dbg(&nqx_dev->client->dev, "ese_gpio invalid, set en_gpio to low\n");
-			gpio_set_value(nqx_dev->en_gpio, 0);
+			gpio_set_value_cansleep(nqx_dev->en_gpio, 0);
 			usleep_range(10000, 10100);
 		}
 		if (nqx_dev->pdata->clk_pin_voting) {
@@ -864,10 +864,10 @@ int nfc_ioctl_power_states(struct file *filp, unsigned long arg)
 			"gpio_set_value enable: %s: info: %p\n",
 			__func__, nqx_dev);
 		if (gpio_is_valid(nqx_dev->firm_gpio)) {
-			gpio_set_value(nqx_dev->firm_gpio, 0);
+			gpio_set_value_cansleep(nqx_dev->firm_gpio, 0);
 			usleep_range(10000, 10100);
 		}
-		gpio_set_value(nqx_dev->en_gpio, 1);
+		gpio_set_value_cansleep(nqx_dev->en_gpio, 1);
 		usleep_range(10000, 10100);
 		if (nqx_dev->pdata->clk_pin_voting) {
 			r = nqx_clock_select(nqx_dev);
@@ -881,21 +881,21 @@ int nfc_ioctl_power_states(struct file *filp, unsigned long arg)
 		 * in order to set the NFCC in the new mode
 		 */
 		if (gpio_is_valid(nqx_dev->ese_gpio)) {
-			if (gpio_get_value(nqx_dev->ese_gpio)) {
+			if (gpio_get_value_cansleep(nqx_dev->ese_gpio)) {
 				dev_err(&nqx_dev->client->dev,
 				"FW download forbidden while ese is on\n");
 				return -EBUSY; /* Device or resource busy */
 			}
 		}
-		gpio_set_value(nqx_dev->en_gpio, 1);
+		gpio_set_value_cansleep(nqx_dev->en_gpio, 1);
 		usleep_range(10000, 10100);
 		if (gpio_is_valid(nqx_dev->firm_gpio)) {
-			gpio_set_value(nqx_dev->firm_gpio, 1);
+			gpio_set_value_cansleep(nqx_dev->firm_gpio, 1);
 			usleep_range(10000, 10100);
 		}
-		gpio_set_value(nqx_dev->en_gpio, 0);
+		gpio_set_value_cansleep(nqx_dev->en_gpio, 0);
 		usleep_range(10000, 10100);
-		gpio_set_value(nqx_dev->en_gpio, 1);
+		gpio_set_value_cansleep(nqx_dev->en_gpio, 1);
 		usleep_range(10000, 10100);
 	} else if (arg == NFC_FW_DWL_HIGH) {
 		/*
@@ -904,7 +904,7 @@ int nfc_ioctl_power_states(struct file *filp, unsigned long arg)
 		 */
 		dev_dbg(&nqx_dev->client->dev, "SN100 fw gpio HIGH\n");
 		if (gpio_is_valid(nqx_dev->firm_gpio)) {
-			gpio_set_value(nqx_dev->firm_gpio, 1);
+			gpio_set_value_cansleep(nqx_dev->firm_gpio, 1);
 			usleep_range(10000, 10100);
 		} else
 			dev_err(&nqx_dev->client->dev,
@@ -916,7 +916,7 @@ int nfc_ioctl_power_states(struct file *filp, unsigned long arg)
 		 */
 		dev_dbg(&nqx_dev->client->dev, "SN100 fw gpio LOW\n");
 		if (gpio_is_valid(nqx_dev->firm_gpio)) {
-			gpio_set_value(nqx_dev->firm_gpio, 0);
+			gpio_set_value_cansleep(nqx_dev->firm_gpio, 0);
 			usleep_range(10000, 10100);
 		} else {
 			dev_err(&nqx_dev->client->dev,
@@ -1227,13 +1227,13 @@ static int nfcc_hw_check(struct i2c_client *client, struct nqx_dev *nqx_dev)
 	}
 
 	/* making sure that the NFCC starts in a clean state. */
-	gpio_set_value(enable_gpio, 1);/* HPD : Enable*/
+	gpio_set_value_cansleep(enable_gpio, 1);/* HPD : Enable*/
 	/* hardware dependent delay */
 	usleep_range(10000, 10100);
-	gpio_set_value(enable_gpio, 0);/* ULPM: Disable */
+	gpio_set_value_cansleep(enable_gpio, 0);/* ULPM: Disable */
 	/* hardware dependent delay */
 	usleep_range(10000, 10100);
-	gpio_set_value(enable_gpio, 1);/* HPD : Enable*/
+	gpio_set_value_cansleep(enable_gpio, 1);/* HPD : Enable*/
 	/* hardware dependent delay */
 	usleep_range(10000, 10100);
 
@@ -1248,12 +1248,12 @@ static int nfcc_hw_check(struct i2c_client *client, struct nqx_dev *nqx_dev)
 		"%s: - i2c_master_send core reset Error\n", __func__);
 
 		if (gpio_is_valid(nqx_dev->firm_gpio)) {
-			gpio_set_value(nqx_dev->firm_gpio, 1);
+			gpio_set_value_cansleep(nqx_dev->firm_gpio, 1);
 			usleep_range(10000, 10100);
 		}
-		gpio_set_value(nqx_dev->en_gpio, 0);
+		gpio_set_value_cansleep(nqx_dev->en_gpio, 0);
 		usleep_range(10000, 10100);
-		gpio_set_value(nqx_dev->en_gpio, 1);
+		gpio_set_value_cansleep(nqx_dev->en_gpio, 1);
 		usleep_range(10000, 10100);
 
 		nci_get_version_cmd[0] = 0x00;
@@ -1435,6 +1435,8 @@ static int nfc_parse_dt(struct device *dev, struct nqx_platform_data *pdata)
 	struct device_node *np = dev->of_node;
 
 	pdata->en_gpio = of_get_named_gpio(np, "qcom,nq-ven", 0);
+	if (pdata->en_gpio == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
 	if ((!gpio_is_valid(pdata->en_gpio)))
 		return -EINVAL;
 	disable_ctrl = pdata->en_gpio;
@@ -1444,6 +1446,8 @@ static int nfc_parse_dt(struct device *dev, struct nqx_platform_data *pdata)
 		return -EINVAL;
 
 	pdata->firm_gpio = of_get_named_gpio(np, "qcom,nq-firm", 0);
+	if (pdata->firm_gpio == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
 	if (!gpio_is_valid(pdata->firm_gpio)) {
 		dev_warn(dev,
 			"FIRM GPIO <OPTIONAL> error getting from OF node\n");
@@ -1482,6 +1486,8 @@ static int nfc_parse_dt(struct device *dev, struct nqx_platform_data *pdata)
 	}
 
 	pdata->clkreq_gpio = of_get_named_gpio(np, "qcom,nq-clkreq", 0);
+	if (pdata->clkreq_gpio == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
 
 	// return success as above properties are optional
 	return 0;
@@ -1743,7 +1749,7 @@ static int nqx_probe(struct i2c_client *client,
 	r = nfcc_hw_check(client, nqx_dev);
 	if (r) {
 		/* make sure NFCC is not enabled */
-		gpio_set_value(platform_data->en_gpio, 0);
+		gpio_set_value_cansleep(platform_data->en_gpio, 0);
 		/* We don't think there is hardware switch NFC OFF */
 		goto err_request_hw_check_failed;
 	}
@@ -1768,7 +1774,7 @@ static int nqx_probe(struct i2c_client *client,
 			"%s: nqx_clock_select failed\n", __func__);
 		goto err_clock_en_failed;
 	}
-	gpio_set_value(platform_data->en_gpio, 1);
+	gpio_set_value_cansleep(platform_data->en_gpio, 1);
 #endif
 	device_init_wakeup(&client->dev, true);
 	device_set_wakeup_capable(&client->dev, true);
@@ -1843,7 +1849,7 @@ static int nqx_remove(struct i2c_client *client)
 		goto err;
 	}
 
-	gpio_set_value(nqx_dev->en_gpio, 0);
+	gpio_set_value_cansleep(nqx_dev->en_gpio, 0);
 	// HW dependent delay before LDO goes into LPM mode
 	usleep_range(10000, 10100);
 	if (nqx_dev->reg) {
@@ -1922,7 +1928,7 @@ static struct i2c_driver nqx = {
 static int nfcc_reboot(struct notifier_block *notifier, unsigned long val,
 			  void *v)
 {
-	gpio_set_value(disable_ctrl, 1);
+	gpio_set_value_cansleep(disable_ctrl, 1);
 	return NOTIFY_OK;
 }
 
