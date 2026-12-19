@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+#include <dt-bindings/clock/qcom,rpmh.h>
+#include <dt-bindings/gpio/gpio.h>
+
+/*
+ * WCD9340 on SLIMbus drives the earpiece, the mics and the USB-C analog
+ * headset. The speaker is a MAX98512 on QUAT MI2S.
+ */
+
+&tlmm {
+	/* Keep the USB-C analog audio switch off until a headset is detected */
+	pinctrl-names = "default";
+	pinctrl-0 = <&usbc_ana_en_default &usbc_ana_sel_default>;
+
+	usbc_ana_en_default: usbc_ana_en_default {
+		mux {
+			pins = "gpio7";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio7";
+			drive-strength = <2>;
+			bias-disable;
+			output-high;
+		};
+	};
+
+	usbc_ana_sel_default: usbc_ana_sel_default {
+		mux {
+			pins = "gpio100", "gpio121";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio100", "gpio121";
+			drive-strength = <2>;
+			bias-pull-down;
+			output-low;
+		};
+	};
+
+	spk_amp_i2c_default: spk_amp_i2c_default {
+		mux {
+			pins = "gpio62", "gpio63";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio62", "gpio63";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+};
+
+&soc {
+	spk_amp_i2c: i2c-gpio-spk-amp {
+		compatible = "i2c-gpio";
+		sda-gpios = <&tlmm 62 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&tlmm 63 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&spk_amp_i2c_default>;
+
+		max98512: max98512@3a {
+			compatible = "maxim,max98512";
+			reg = <0x3a>;
+			#sound-dai-cells = <0>;
+		};
+	};
+
+	wcd9xxx_intc: wcd9xxx-irq {
+		compatible = "qcom,wcd9xxx-irq";
+		interrupt-controller;
+		#interrupt-cells = <1>;
+		interrupt-parent = <&tlmm>;
+		qcom,gpio-connect = <&tlmm 54 0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&wcd_intr_default>;
+	};
+
+	clock_audio_lnbb: audio_ext_clk_lnbb {
+		compatible = "qcom,audio-ref-clk";
+		qcom,codec-ext-clk-src = <1>;
+		clock-names = "osr_clk";
+		clocks = <&clock_rpmh RPMH_LN_BB_CLK2>;
+		qcom,node_has_rpm_clock;
+		#clock-cells = <1>;
+	};
+
+	wcd_rst_gpio: msm_cdc_pinctrl@64 {
+		compatible = "qcom,msm-cdc-pinctrl";
+		qcom,cdc-rst-n-gpio = <&tlmm 64 0>;
+		pinctrl-names = "aud_active", "aud_sleep";
+		pinctrl-0 = <&cdc_reset_active>;
+		pinctrl-1 = <&cdc_reset_sleep>;
+	};
+
+	/* Hotword detection runs on the codec DSP */
+	qcom,wcd-dsp-glink {
+		compatible = "qcom,wcd-dsp-glink";
+		qcom,wdsp-channels = "g_glink_ctrl",
+				     "g_glink_persistent_data_nild",
+				     "g_glink_persistent_data_ild",
+				     "g_glink_audio_data";
+	};
+
+	qcom,wcd-dsp-mgr {
+		compatible = "qcom,wcd-dsp-mgr";
+		qcom,wdsp-components = <&wcd934x_cdc 0>,
+				       <&wcd_spi_0 1>,
+				       <&glink_spi_xprt_wdsp 2>;
+		qcom,img-filename = "cpe_9340";
+	};
+};
+
+&qupv3_se8_spi {
+	status = "ok";
+};
+
+&slim_aud {
+	wcd934x_cdc: tavil_codec {
+		compatible = "qcom,tavil-slim-pgd";
+		elemental-addr = [00 01 50 02 17 02];
+
+		interrupt-parent = <&wcd9xxx_intc>;
+		interrupts = <0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16
+			      17 18 19 20 21 22 23 24 25 26 27 28 29
+			      30 31>;
+
+		qcom,wcd-rst-gpio-node = <&wcd_rst_gpio>;
+
+		clock-names = "wcd_clk";
+		clocks = <&clock_audio_lnbb 0>;
+
+		cdc-vdd-buck-supply = <&pm8998_s4>;
+		qcom,cdc-vdd-buck-voltage = <1800000 1800000>;
+		qcom,cdc-vdd-buck-current = <650000>;
+
+		cdc-buck-sido-supply = <&pm8998_s4>;
+		qcom,cdc-buck-sido-voltage = <1800000 1800000>;
+		qcom,cdc-buck-sido-current = <250000>;
+
+		cdc-vdd-tx-h-supply = <&pm8998_s4>;
+		qcom,cdc-vdd-tx-h-voltage = <1800000 1800000>;
+		qcom,cdc-vdd-tx-h-current = <25000>;
+
+		cdc-vdd-rx-h-supply = <&pm8998_s4>;
+		qcom,cdc-vdd-rx-h-voltage = <1800000 1800000>;
+		qcom,cdc-vdd-rx-h-current = <25000>;
+
+		cdc-vddpx-1-supply = <&pm8998_s4>;
+		qcom,cdc-vddpx-1-voltage = <1800000 1800000>;
+		qcom,cdc-vddpx-1-current = <10000>;
+
+		qcom,cdc-static-supplies = "cdc-vdd-buck",
+					   "cdc-buck-sido",
+					   "cdc-vdd-tx-h",
+					   "cdc-vdd-rx-h",
+					   "cdc-vddpx-1";
+
+		qcom,cdc-micbias1-mv = <1800>;
+		qcom,cdc-micbias2-mv = <2700>;
+		qcom,cdc-micbias3-mv = <1800>;
+		qcom,cdc-micbias4-mv = <1800>;
+
+		qcom,cdc-mclk-clk-rate = <9600000>;
+		qcom,cdc-slim-ifd = "tavil-slim-ifd";
+		qcom,cdc-slim-ifd-elemental-addr = [00 00 50 02 17 02];
+		qcom,cdc-dmic-sample-rate = <2400000>;
+		qcom,cdc-mad-dmic-rate = <600000>;
+
+		qcom,wdsp-cmpnt-dev-name = "tavil_codec";
+
+		/* Unused, but the driver always creates it and needs the node */
+		wcd: wcd_pinctrl@5 {
+			compatible = "qcom,wcd-pinctrl";
+			qcom,num-gpios = <5>;
+			gpio-controller;
+			#gpio-cells = <2>;
+		};
+
+		wcd_spi_0: wcd_spi {
+			compatible = "qcom,wcd-spi-v2";
+			qcom,master-bus-num = <0>;
+			qcom,chip-select = <0>;
+			qcom,max-frequency = <24000000>;
+			qcom,mem-base-addr = <0x100000>;
+		};
+	};
+};
+
+/* Playback on SD1 (gpio61), V/I sense on SD0 (gpio60) */
+&dai_mi2s3 {
+	qcom,msm-mi2s-rx-lines = <2>;
+	qcom,msm-mi2s-tx-lines = <1>;
+};
+
+/* BT SCO PCM to the BCM4359: playback on SD1 (gpio78), capture on SD0 (gpio77) */
+&dai_mi2s2 {
+	qcom,msm-mi2s-rx-lines = <2>;
+	qcom,msm-mi2s-tx-lines = <1>;
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&tert_mi2s_active &tert_mi2s_sd0_active
+		     &tert_mi2s_sd1_active>;
+	pinctrl-1 = <&tert_mi2s_sleep &tert_mi2s_sd0_sleep
+		     &tert_mi2s_sd1_sleep>;
+};
+
+/* For the Qualcomm BT chips; its clock pin is the SCL of the S2MPB03 here */
+&slim_qca {
+	status = "disabled";
+};
+
+&snd_934x {
+	/*
+	 * The link behind this never probes here (BT is a BCM4359 on UART) and
+	 * would defer the card forever.
+	 */
+	/delete-property/ qcom,wcn-btfm;
+	/delete-property/ qcom,auxpcm-audio-intf;
+
+	asoc-codec = <&stub_codec>, <&ext_disp_audio_codec>, <&max98512>;
+	asoc-codec-names = "msm-stub-codec.1", "msm-ext-disp-audio-codec-rx",
+			   "max98512";
+
+	qcom,audio-routing =
+		"RX_BIAS", "MCLK",
+		"AMIC2", "MIC BIAS2",
+		"MIC BIAS2", "Headset Mic",
+		"DMIC0", "MIC BIAS1",
+		"MIC BIAS1", "Digital Mic0",
+		"DMIC1", "MIC BIAS1",
+		"MIC BIAS1", "Digital Mic1",
+		"DMIC2", "MIC BIAS3",
+		"MIC BIAS3", "Digital Mic2",
+		"DMIC3", "MIC BIAS3",
+		"MIC BIAS3", "Digital Mic3",
+		"DMIC4", "MIC BIAS4",
+		"MIC BIAS4", "Digital Mic4",
+		"DMIC5", "MIC BIAS4",
+		"MIC BIAS4", "Digital Mic5";
+
+	qcom,tavil-mclk-clk-freq = <9600000>;
+
+	qcom,msm-mbhc-hphl-swh = <1>;
+	qcom,msm-mbhc-gnd-swh = <1>;
+	qcom,msm-mbhc-hs-mic-max-threshold-mv = <1700>;
+	qcom,msm-mbhc-hs-mic-min-threshold-mv = <640>;
+	samsung,mbhc-btn-thresholds-mv = <13 88 138 225 450 620 620 620>;
+
+	samsung,usbc-ana-en-gpios = <&tlmm 7 GPIO_ACTIVE_LOW>;
+	samsung,usbc-ana-sel-gpios = <&tlmm 100 GPIO_ACTIVE_HIGH>;
+	samsung,usbc-jack-ctrl-gpios = <&tlmm 121 GPIO_ACTIVE_HIGH>;
+
+	pinctrl-names = "quat_mi2s_disable", "quat_mi2s_enable",
+			"quat_tdm_disable", "quat_tdm_enable";
+	pinctrl-0 = <&quat_mi2s_sleep &quat_mi2s_sd0_sleep &quat_mi2s_sd1_sleep>;
+	pinctrl-1 = <&quat_mi2s_active &quat_mi2s_sd0_active
+		     &quat_mi2s_sd1_active>;
+	pinctrl-2 = <&quat_tdm_sleep &quat_tdm_dout_sleep>;
+	pinctrl-3 = <&quat_tdm_active &quat_tdm_dout_active>;
+
+	qcom,msm_audio_ssr_devs = <&audio_apr>, <&q6core>;
+};

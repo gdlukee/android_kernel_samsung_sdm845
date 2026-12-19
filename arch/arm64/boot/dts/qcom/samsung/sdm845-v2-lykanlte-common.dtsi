@@ -8,6 +8,7 @@
 #include "sdm845-input-lykanlte.dtsi"
 #include "sdm845-board-lykanlte.dtsi"
 #include "sdm845-max77705-lykanlte.dtsi"
+#include "sdm845-audio-lykanlte.dtsi"
 #include "sdm845-camera-lykanlte.dtsi"
 
 / {
