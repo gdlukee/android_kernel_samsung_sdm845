@@ -96,6 +96,8 @@ static DECLARE_DELAYED_WORK(sleep_workqueue, bluesleep_sleep_work);
 #define BT_ASLEEP	 0x04
 #define BT_EXT_WAKE	0x08
 #define BT_SUSPEND	0x10
+/* BT_WAKE held by the vendor library through btwrite */
+#define BT_WAKE_HELD	0x20
 
 static bool bt_enabled;
 
@@ -287,7 +289,8 @@ static void bluesleep_sleep_work(struct work_struct *work)
 		}
 
 		if (bsi->uport->ops->tx_empty(bsi->uport)) {
-			if (test_bit(BT_TXDATA, &flags)) {
+			if (test_bit(BT_TXDATA, &flags) ||
+			    test_bit(BT_WAKE_HELD, &flags)) {
 				BT_DBG("TXDATA remained. Wait until timer expires.");
 
 				mod_timer(&tx_timer, jiffies + TX_TIMER_INTERVAL * HZ);
@@ -511,6 +514,7 @@ static ssize_t bluesleep_write_proc_lpm(struct file *file, const char __user *bu
 	if (b == '0') {
 		BT_ERR("(%s) Unreg HCI notifier.", __func__);
 		/* HCI_DEV_UNREG */
+		clear_bit(BT_WAKE_HELD, &flags);
 		bluesleep_stop();
 		bt_enabled = false;
 		hsuart_power(0);
@@ -535,6 +539,7 @@ static ssize_t bluesleep_write_proc_lpm(struct file *file, const char __user *bu
 		BT_ERR("(%s) don`t control ext_wake & uart clk", __func__);
 		if (bt_enabled) {
 			bt_enabled = false;
+			clear_bit(BT_WAKE_HELD, &flags);
 			bluesleep_abnormal_stop();
 		}
 	}
@@ -561,8 +566,13 @@ static ssize_t bluesleep_write_proc_btwrite(struct file *file, const char __user
 		return -EFAULT;
 
 	/* HCI_DEV_WRITE */
-	if (b != '0')
+	if (b != '0') {
+		set_bit(BT_WAKE_HELD, &flags);
 		bluesleep_outgoing_data();
+	} else {
+		/* the tx timer puts the link to sleep once it is idle */
+		clear_bit(BT_WAKE_HELD, &flags);
+	}
 
 	return count;
 }
@@ -574,7 +584,7 @@ static ssize_t bluesleep_write_proc_btwrite(struct file *file, const char __user
 static void bluesleep_tx_timer_expire(struct timer_list *unused)
 {
 	/* were we silent during the last timeout? */
-	if (!test_bit(BT_TXDATA, &flags)) {
+	if (!test_bit(BT_TXDATA, &flags) && !test_bit(BT_WAKE_HELD, &flags)) {
 		BT_DBG("Tx has been idle");
 
 		bluesleep_tx_idle();
