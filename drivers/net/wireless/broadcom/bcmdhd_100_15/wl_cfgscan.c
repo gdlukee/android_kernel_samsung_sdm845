@@ -1701,6 +1701,13 @@ __wl_cfg80211_scan(struct wiphy *wiphy, struct net_device *ndev,
 		WL_ERR(("Sending Action Frames. Try it again.\n"));
 		return -EAGAIN;
 	}
+#ifdef WL_HOST_SAE
+	/* A scan takes the radio off the AP channel during SAE */
+	if (READ_ONCE(cfg->host_sae_active)) {
+		WL_ERR(("SAE in progress. Try it again.\n"));
+		return -EAGAIN;
+	}
+#endif /* WL_HOST_SAE */
 
 	WL_DBG(("Enter wiphy (%p)\n", wiphy));
 	if (wl_get_drv_status_all(cfg, SCANNING)) {

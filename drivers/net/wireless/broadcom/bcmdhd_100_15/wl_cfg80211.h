@@ -79,9 +79,25 @@ struct bcm_cfg80211;
 struct wl_security;
 struct wl_ibss;
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0) && !defined(WL_SAE))
+/* BCM4359 firmware has no SAE offload */
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0) && !defined(WL_SAE) && \
+	!defined(CONFIG_BCM4359))
 #define WL_SAE
 #endif // endif
+
+/*
+ * BCM4359 firmware has no SAE offload: SAE runs in wpa_supplicant (external auth).
+ * Needs the patched firmware with the host SAE ioctls.
+ */
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0) && defined(CONFIG_BCM4359))
+#define WL_HOST_SAE
+#endif // endif
+
+#ifdef WL_HOST_SAE
+#define WLC_HOST_SAE_GET_CAP	0x5AE0
+#define WLC_HOST_SAE_TX_AUTH	0x5AE1
+#define WL_HOST_SAE_MAGIC	0x48454153u	/* "SAEH" */
+#endif /* WL_HOST_SAE */
 
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 12, 0)) && !defined(WL_FILS)
 #define WL_FILS
@@ -1270,6 +1286,22 @@ struct bcm_cfg80211 {
 	struct mutex event_sync;	/* maily for up/down synchronization */
 	bool disable_roam_event;
 	struct delayed_work pm_enable_work;
+	struct delayed_work assoc_retry_work;	/* association comeback (status 30) */
+	wl_extjoin_params_t *assoc_retry_params;
+	u32 assoc_retry_params_size;
+	u8 assoc_retry_cnt;
+#ifdef WL_HOST_SAE
+	struct delayed_work host_sae_work;	/* external auth request and timeout */
+	wl_extjoin_params_t *host_sae_join;	/* join issued after SAE */
+	u32 host_sae_join_size;
+	bool host_sae_active;
+	bool host_sae_requested;
+	u8 host_sae_tries;
+	u8 host_sae_bssid[ETHER_ADDR_LEN];
+	chanspec_t host_sae_chspec;
+	s32 host_sae_mpc;
+	u8 host_sae_rsnie[TLV_HDR_LEN + TLV_BODY_LEN_MAX];
+#endif /* WL_HOST_SAE */
 	struct workqueue_struct *event_workq;   /* workqueue for event */
 	struct work_struct event_work;		/* work item for event */
 	struct mutex pm_sync;	/* mainly for pm work synchronization */
@@ -2206,6 +2238,9 @@ extern s32 wl_cfg80211_get_bss_info(struct net_device *dev, char* cmd, int total
 extern s32 wl_cfg80211_get_connect_failed_status(struct net_device *dev, char* cmd, int total_len);
 #endif /* DHD_ENABLE_BIGDATA_LOGGING */
 extern struct bcm_cfg80211 *wl_get_cfg(struct net_device *ndev);
+#ifdef WL_HOST_SAE
+extern bool wl_cfg80211_host_sae_rx(struct net_device *ndev, const u8 *data, u32 len);
+#endif /* WL_HOST_SAE */
 extern s32 wl_cfg80211_set_if_band(struct net_device *ndev, int band);
 extern s32 wl_cfg80211_set_country_code(struct net_device *dev, char *country_code,
         bool notify, bool user_enforced, int revinfo);

@@ -4443,6 +4443,14 @@ dhd_rx_frame(dhd_pub_t *dhdp, int ifidx, void *pktbuf, int numpkt, uint8 chan)
 			PKTCFREE(dhdp->osh, pktbuf, FALSE);
 			continue;
 		}
+#ifdef WL_HOST_SAE
+		/* Raw management frames sent up during SAE */
+		if (ifp->net && wl_cfg80211_host_sae_rx(ifp->net, PKTDATA(dhdp->osh, pktbuf),
+				PKTLEN(dhdp->osh, pktbuf))) {
+			PKTCFREE(dhdp->osh, pktbuf, FALSE);
+			continue;
+		}
+#endif /* WL_HOST_SAE */
 
 #ifdef PROP_TXSTATUS
 		if (dhd_wlfc_is_header_only_pkt(dhdp, pktbuf)) {

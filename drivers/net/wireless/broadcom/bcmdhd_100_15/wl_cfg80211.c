@@ -55,6 +55,8 @@
 #include <linux/wait.h>
 #include <net/cfg80211.h>
 #include <net/rtnetlink.h>
+#include <linux/crc32.h>
+#include <asm/unaligned.h>
 
 #include <wlioctl.h>
 #include <bcmevent.h>
@@ -1479,6 +1481,9 @@ wl_cfg80211_default_mgmt_stypes[NUM_NL80211_IFTYPES] = {
 	[NL80211_IFTYPE_STATION] = {
 		.tx = 0xffff,
 		.rx = BIT(IEEE80211_STYPE_ACTION >> 4) |
+#ifdef WL_HOST_SAE
+		BIT(IEEE80211_STYPE_AUTH >> 4) |
+#endif /* WL_HOST_SAE */
 		BIT(IEEE80211_STYPE_PROBE_REQ >> 4)
 	},
 	[NL80211_IFTYPE_AP] = {
@@ -5300,6 +5305,13 @@ wl_set_auth_type(struct net_device *dev, struct cfg80211_connect_params *sme)
 		val = WL_AUTH_OPEN_SHARED;
 		WL_DBG(("automatic\n"));
 		break;
+#ifdef WL_HOST_SAE
+	case NL80211_AUTHTYPE_SAE:
+		/* SAE runs in userspace before the join */
+		val = WL_AUTH_OPEN_SYSTEM;
+		WL_DBG(("sae\n"));
+		break;
+#endif /* WL_HOST_SAE */
 #ifdef WL_FILS
 	case NL80211_AUTHTYPE_FILS_SK:
 		WL_DBG(("fils shared key\n"));
@@ -5599,7 +5611,13 @@ wl_cfg80211_set_mfp(struct bcm_cfg80211 *cfg,
 		WL_DBG(("rsn_cap 0x%x%x\n", rsn_cap[0], rsn_cap[1]));
 		/* Check for MFP cap in the RSN capability field */
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 9, 0))
-		if (sme->mfp)
+		/* Without MFP_OPTIONAL support userspace only passes required MFP */
+		if (sme->mfp
+#ifdef WL_HOST_SAE
+			|| (sme->crypto.n_akm_suites &&
+			sme->crypto.akm_suites[0] == WLAN_AKM_SUITE_SAE)
+#endif /* WL_HOST_SAE */
+			)
 #endif // endif
 		{
 			if (rsn_cap[0] & RSN_CAP_MFPR) {
@@ -5929,6 +5947,15 @@ wl_set_key_mgmt(struct net_device *dev, struct cfg80211_connect_params *sme)
 			case WLAN_AKM_SUITE_FT_8021X_SHA384:
 				val = wl_rsn_akm_wpa_auth_lookup(sme->crypto.akm_suites[0]);
 				break;
+#if defined(WL_HOST_SAE) && !defined(WL_SAE)
+			case WLAN_AKM_SUITE_SAE:
+				/*
+				 * The firmware knows no SAE AKM. As PSK it joins and passes
+				 * EAPOL up, and it sends our RSNE with AKM 8 as is.
+				 */
+				val = WPA2_AUTH_PSK;
+				break;
+#endif /* WL_HOST_SAE && !WL_SAE */
 			case WLAN_AKM_SUITE_FT_FILS_SHA256:
 				val = WPA2_AUTH_FILS_SHA256 | WPA2_AUTH_FT;
 				break;
@@ -6229,6 +6256,511 @@ exit:
 #define MAX_SCAN_ABORT_WAIT_CNT 20
 #define WAIT_SCAN_ABORT_OSL_SLEEP_TIME 10
 
+/*
+ * An AP with PMF that still holds our association from before a reboot rejects
+ * the first attempt with status 30 and runs an SA Query. Retry here instead of
+ * reporting it: Android treats this status as "AP full" and blocks the BSSID.
+ */
+#define WL_ASSOC_RETRY_DELAY_MS	1100	/* default comeback time is 1000 TU */
+#define WL_ASSOC_RETRY_MAX	3
+
+static void
+wl_assoc_retry_work(struct work_struct *work)
+{
+	struct bcm_cfg80211 *cfg = NULL;
+	struct net_device *ndev;
+	s32 bssidx;
+	s32 err = BCME_ERROR;
+
+	BCM_SET_CONTAINER_OF(cfg, work, struct bcm_cfg80211, assoc_retry_work.work);
+	ndev = bcmcfg_to_prmry_ndev(cfg);
+
+	if (!wl_get_drv_status(cfg, CONNECTING, ndev) ||
+		wl_get_drv_status(cfg, DISCONNECTING, ndev)) {
+		return;
+	}
+
+	WL_INFORM_MEM(("[%s] association comeback, retry %d\n",
+		ndev->name, cfg->assoc_retry_cnt));
+	bssidx = wl_get_bssidx_by_wdev(cfg, ndev->ieee80211_ptr);
+	if (bssidx >= 0) {
+		err = wldev_iovar_setbuf_bsscfg(ndev, "join", cfg->assoc_retry_params,
+			cfg->assoc_retry_params_size, cfg->ioctl_buf, WLC_IOCTL_MAXLEN,
+			bssidx, &cfg->ioctl_buf_sync);
+	}
+	if (err) {
+		WL_ERR(("association retry failed (%d)\n", err));
+		wl_clr_drv_status(cfg, CONNECTING, ndev);
+		CFG80211_CONNECT_RESULT(ndev, NULL, NULL, NULL, 0, NULL, 0,
+			WLAN_STATUS_ASSOC_REJECTED_TEMPORARILY, GFP_KERNEL);
+	}
+}
+
+static bool
+wl_assoc_retry_schedule(struct bcm_cfg80211 *cfg, struct net_device *ndev, u32 event)
+{
+	struct wl_security *sec = wl_read_prof(cfg, ndev, WL_PROF_SEC);
+
+	if (event != WLC_E_SET_SSID || ndev != bcmcfg_to_prmry_ndev(cfg) ||
+		!sec || sec->auth_assoc_res_status != DOT11_SC_ASSOC_TRY_LATER ||
+		!wl_get_drv_status(cfg, CONNECTING, ndev) ||
+		wl_get_drv_status(cfg, DISCONNECTING, ndev) ||
+		!cfg->assoc_retry_params || cfg->assoc_retry_cnt >= WL_ASSOC_RETRY_MAX) {
+		return false;
+	}
+
+	cfg->assoc_retry_cnt++;
+	sec->auth_assoc_res_status = 0;
+	DHD_PM_WAKE_LOCK_TIMEOUT(cfg->pub, 2 * WL_ASSOC_RETRY_DELAY_MS);
+	queue_delayed_work(cfg->event_workq, &cfg->assoc_retry_work,
+		msecs_to_jiffies(WL_ASSOC_RETRY_DELAY_MS));
+	WL_INFORM_MEM(("[%s] AP asked to come back later, retry in %d ms\n",
+		ndev->name, WL_ASSOC_RETRY_DELAY_MS));
+
+	return true;
+}
+
+/* Returns true if a retry was still waiting, i.e. no join is active in FW */
+static bool
+wl_assoc_retry_cancel(struct bcm_cfg80211 *cfg)
+{
+	bool pending = cancel_delayed_work_sync(&cfg->assoc_retry_work);
+
+	if (cfg->assoc_retry_params) {
+		MFREE(cfg->osh, cfg->assoc_retry_params, cfg->assoc_retry_params_size);
+		cfg->assoc_retry_params = NULL;
+	}
+	cfg->assoc_retry_cnt = 0;
+
+	return pending;
+}
+
+#ifdef WL_HOST_SAE
+#define WL_HOST_SAE_OWNER_POLL_MS	10u
+#define WL_HOST_SAE_OWNER_TRIES		50u
+#define WL_HOST_SAE_TIMEOUT_MS		5000u
+#define WL_HOST_SAE_MAX_BODY		1500u
+#define WL_HOST_SAE_FCS_LEN		4u
+
+/* WLC_HOST_SAE_GET_CAP reply */
+typedef struct wl_host_sae_cap {
+	uint32 magic;
+	uint32 version;
+} wl_host_sae_cap_t;
+
+/* WLC_HOST_SAE_TX_AUTH request: the firmware sends an Auth frame with this body */
+typedef struct wl_host_sae_tx {
+	uint8 da[ETHER_ADDR_LEN];
+	uint8 bssid[ETHER_ADDR_LEN];
+	uint16 body_len;
+	uint16 flags;
+	uint8 body[];
+} wl_host_sae_tx_t;
+
+static bool
+wl_host_sae_fw_supported(struct net_device *dev)
+{
+	wl_host_sae_cap_t cap;
+
+	bzero(&cap, sizeof(cap));
+	if (wldev_ioctl_get(dev, WLC_HOST_SAE_GET_CAP, &cap, sizeof(cap)) < 0) {
+		return false;
+	}
+	return dtoh32(cap.magic) == WL_HOST_SAE_MAGIC;
+}
+
+/* Puts a single PMKID into the RSNE, replacing any PMKID list there */
+static s32
+wl_host_sae_rsnie_set_pmkid(u8 *ie, const u8 *pmkid)
+{
+	u8 buf[TLV_HDR_LEN + TLV_BODY_LEN_MAX];
+	const u8 *pos = ie + TLV_HDR_LEN;
+	const u8 *end = pos + ie[TLV_LEN_OFF];
+	const u8 *tail;
+	u8 *out;
+	u32 head_len, tail_len;
+	u16 cnt;
+	int i;
+
+	if (end - pos < WPA2_VERSION_LEN + WPA_SUITE_LEN) {
+		return BCME_BADLEN;
+	}
+	pos += WPA2_VERSION_LEN + WPA_SUITE_LEN;
+	/* pairwise cipher and AKM suite lists */
+	for (i = 0; i < 2; i++) {
+		if (end - pos < WPA_IE_SUITE_COUNT_LEN) {
+			return BCME_BADLEN;
+		}
+		cnt = pos[0] | (pos[1] << 8);
+		pos += WPA_IE_SUITE_COUNT_LEN;
+		if (end - pos < cnt * WPA_SUITE_LEN) {
+			return BCME_BADLEN;
+		}
+		pos += cnt * WPA_SUITE_LEN;
+	}
+	if (end - pos < RSN_CAP_LEN) {
+		return BCME_BADLEN;
+	}
+	pos += RSN_CAP_LEN;
+	head_len = pos - ie;
+
+	tail = pos;
+	if (end - pos >= WPA2_PMKID_COUNT_LEN) {
+		cnt = pos[0] | (pos[1] << 8);
+		if (end - pos - WPA2_PMKID_COUNT_LEN < cnt * WPA2_PMKID_LEN) {
+			return BCME_BADLEN;
+		}
+		tail = pos + WPA2_PMKID_COUNT_LEN + cnt * WPA2_PMKID_LEN;
+	}
+	tail_len = end - tail;
+	if (head_len + WPA2_PMKID_COUNT_LEN + WPA2_PMKID_LEN + tail_len > sizeof(buf)) {
+		return BCME_BUFTOOLONG;
+	}
+
+	memcpy(buf, ie, head_len);
+	out = buf + head_len;
+	*out++ = 1;
+	*out++ = 0;
+	memcpy(out, pmkid, WPA2_PMKID_LEN);
+	out += WPA2_PMKID_LEN;
+	memcpy(out, tail, tail_len);
+	out += tail_len;
+	buf[TLV_LEN_OFF] = (u8)(out - buf - TLV_HDR_LEN);
+	memcpy(ie, buf, out - buf);
+
+	return BCME_OK;
+}
+
+static void
+wl_host_sae_clear(struct bcm_cfg80211 *cfg)
+{
+	WRITE_ONCE(cfg->host_sae_active, false);
+	if (cfg->host_sae_join) {
+		MFREE(cfg->osh, cfg->host_sae_join, cfg->host_sae_join_size);
+		cfg->host_sae_join = NULL;
+	}
+}
+
+/* Undoes the firmware setup of wl_host_sae_start() */
+static void
+wl_host_sae_stop(struct bcm_cfg80211 *cfg, struct net_device *dev)
+{
+	s32 err;
+
+	wl_host_sae_clear(cfg);
+	err = wldev_iovar_setint(dev, "sendup_mgmt", 0);
+	if (unlikely(err)) {
+		WL_ERR(("sendup_mgmt clear failed (%d)\n", err));
+	}
+	err = wldev_iovar_setint(dev, "mpc", cfg->host_sae_mpc);
+	if (unlikely(err)) {
+		WL_ERR(("mpc restore failed (%d)\n", err));
+	}
+}
+
+static void
+wl_host_sae_fail(struct bcm_cfg80211 *cfg, struct net_device *dev, u16 status)
+{
+	WL_ERR(("[%s] SAE with " MACDBG " failed, status %d\n",
+		dev->name, MAC2STRDBG(cfg->host_sae_bssid), status));
+	wl_host_sae_stop(cfg, dev);
+	wl_clr_drv_status(cfg, CONNECTING, dev);
+	CFG80211_CONNECT_RESULT(dev, cfg->host_sae_bssid, NULL, NULL, 0, NULL, 0,
+		status, GFP_KERNEL);
+}
+
+/* Returns true if SAE was in progress, i.e. no join is active in FW */
+static bool
+wl_host_sae_cancel(struct bcm_cfg80211 *cfg, struct net_device *dev)
+{
+	cancel_delayed_work_sync(&cfg->host_sae_work);
+	if (!cfg->host_sae_active) {
+		return false;
+	}
+	wl_host_sae_stop(cfg, dev);
+	return true;
+}
+
+static void
+wl_host_sae_work(struct work_struct *work)
+{
+	struct bcm_cfg80211 *cfg = NULL;
+	struct net_device *ndev;
+	struct cfg80211_external_auth_params params;
+	s32 err;
+
+	BCM_SET_CONTAINER_OF(cfg, work, struct bcm_cfg80211, host_sae_work.work);
+	ndev = bcmcfg_to_prmry_ndev(cfg);
+
+	if (!cfg->host_sae_active) {
+		return;
+	}
+	if (cfg->host_sae_requested) {
+		WL_ERR(("[%s] SAE timed out\n", ndev->name));
+		wl_host_sae_fail(cfg, ndev, WLAN_STATUS_UNSPECIFIED_FAILURE);
+		return;
+	}
+
+	/* cfg80211 records the connection owner only after connect() returns */
+	if (!ndev->ieee80211_ptr->conn_owner_nlportid &&
+		cfg->host_sae_tries++ < WL_HOST_SAE_OWNER_TRIES) {
+		queue_delayed_work(cfg->event_workq, &cfg->host_sae_work,
+			msecs_to_jiffies(WL_HOST_SAE_OWNER_POLL_MS));
+		return;
+	}
+
+	bzero(&params, sizeof(params));
+	params.action = NL80211_EXTERNAL_AUTH_START;
+	memcpy(params.bssid, cfg->host_sae_bssid, ETHER_ADDR_LEN);
+	params.ssid.ssid_len = dtoh32(cfg->host_sae_join->ssid.SSID_len);
+	memcpy(params.ssid.ssid, cfg->host_sae_join->ssid.SSID, params.ssid.ssid_len);
+	params.key_mgmt_suite = WLAN_AKM_SUITE_SAE;
+	err = cfg80211_external_auth_request(ndev, &params, GFP_KERNEL);
+	if (unlikely(err)) {
+		WL_ERR(("[%s] external auth request failed (%d)\n", ndev->name, err));
+		wl_host_sae_fail(cfg, ndev, WLAN_STATUS_UNSPECIFIED_FAILURE);
+		return;
+	}
+	cfg->host_sae_requested = true;
+	queue_delayed_work(cfg->event_workq, &cfg->host_sae_work,
+		msecs_to_jiffies(WL_HOST_SAE_TIMEOUT_MS));
+}
+
+/*
+ * Puts the radio on the AP channel with raw management frame sendup and asks
+ * userspace to run SAE. The join follows in wl_cfg80211_external_auth().
+ */
+static s32
+wl_host_sae_start(struct bcm_cfg80211 *cfg, struct net_device *dev,
+	struct cfg80211_connect_params *sme, const wl_extjoin_params_t *tmpl)
+{
+	const u8 *bssid = sme->bssid ? sme->bssid : sme->bssid_hint;
+	struct ieee80211_channel *chan = sme->channel ? sme->channel : sme->channel_hint;
+	const bcm_tlv_t *rsnie;
+	wl_extjoin_params_t *join;
+	u32 join_size;
+	chanspec_t chspec;
+	s32 err;
+
+	if (!bssid || !chan) {
+		WL_ERR(("SAE needs a BSSID and a channel\n"));
+		return -EINVAL;
+	}
+	rsnie = bcm_parse_tlvs((const u8 *)sme->ie, sme->ie_len, DOT11_MNG_RSN_ID);
+	if (!rsnie) {
+		WL_ERR(("SAE needs an RSNE\n"));
+		return -EINVAL;
+	}
+	if (!wl_host_sae_fw_supported(dev)) {
+		WL_ERR(("firmware has no host SAE support\n"));
+		return -EOPNOTSUPP;
+	}
+
+	chspec = CH20MHZ_CHSPEC(ieee80211_frequency_to_channel(chan->center_freq));
+	join_size = WL_EXTJOIN_PARAMS_FIXED_SIZE + sizeof(chanspec_t);
+	join = (wl_extjoin_params_t *)MALLOCZ(cfg->osh, join_size);
+	if (!join) {
+		return -ENOMEM;
+	}
+	memcpy(&join->ssid, &tmpl->ssid, sizeof(join->ssid));
+	memcpy(&join->scan, &tmpl->scan, sizeof(join->scan));
+	join->scan.active_time = WL_SCAN_JOIN_ACTIVE_DWELL_TIME_MS;
+	join->scan.passive_time = WL_SCAN_JOIN_PASSIVE_DWELL_TIME_MS;
+	join->scan.nprobes = WL_SCAN_JOIN_ACTIVE_DWELL_TIME_MS / WL_SCAN_JOIN_PROBE_INTERVAL_MS;
+	memcpy(&join->assoc.bssid, bssid, ETHER_ADDR_LEN);
+	join->assoc.chanspec_num = htod32(1);
+	join->assoc.chanspec_list[0] = wl_chspec_host_to_driver(chspec);
+
+	memcpy(cfg->host_sae_rsnie, rsnie, rsnie->len + TLV_HDR_LEN);
+	memcpy(cfg->host_sae_bssid, bssid, ETHER_ADDR_LEN);
+	cfg->host_sae_chspec = chspec;
+	cfg->host_sae_join = join;
+	cfg->host_sae_join_size = join_size;
+	cfg->host_sae_requested = false;
+	cfg->host_sae_tries = 0;
+	cfg->host_sae_mpc = 1;
+
+	err = wldev_iovar_getint(dev, "mpc", &cfg->host_sae_mpc);
+	if (!err) {
+		err = wldev_iovar_setint(dev, "mpc", 0);
+	}
+	if (!err) {
+		err = wldev_iovar_setint(dev, "chanspec", wl_chspec_host_to_driver(chspec));
+	}
+	if (!err) {
+		err = wldev_iovar_setint(dev, "sendup_mgmt", 1);
+	}
+	if (unlikely(err)) {
+		WL_ERR(("SAE firmware setup failed (%d)\n", err));
+		wl_host_sae_stop(cfg, dev);
+		return err;
+	}
+
+	/* The RX path reads the fields above once it sees the flag */
+	smp_wmb();
+	WRITE_ONCE(cfg->host_sae_active, true);
+	DHD_PM_WAKE_LOCK_TIMEOUT(cfg->pub, WL_HOST_SAE_TIMEOUT_MS + 1000u);
+	queue_delayed_work(cfg->event_workq, &cfg->host_sae_work, 0);
+	WL_INFORM_MEM(("[%s] SAE with " MACDBG " on chanspec 0x%x\n",
+		dev->name, MAC2STRDBG(bssid), chspec));
+
+	return BCME_OK;
+}
+
+static s32
+wl_host_sae_tx(struct bcm_cfg80211 *cfg, struct net_device *dev, const u8 *buf, size_t len)
+{
+	const struct ieee80211_mgmt *mgmt = (const struct ieee80211_mgmt *)buf;
+	wl_host_sae_tx_t *req;
+	u32 body_len, req_len;
+	s32 err;
+
+	if (dev != bcmcfg_to_prmry_ndev(cfg) || !cfg->host_sae_active ||
+		len < offsetof(struct ieee80211_mgmt, u.auth.variable) ||
+		le16_to_cpu(mgmt->u.auth.auth_alg) != WLAN_AUTH_SAE) {
+		return -EOPNOTSUPP;
+	}
+	body_len = len - DOT11_MGMT_HDR_LEN;
+	if (body_len > WL_HOST_SAE_MAX_BODY) {
+		return -EINVAL;
+	}
+
+	req_len = sizeof(*req) + body_len;
+	req = (wl_host_sae_tx_t *)MALLOCZ(cfg->osh, req_len);
+	if (!req) {
+		return -ENOMEM;
+	}
+	memcpy(req->da, mgmt->da, ETHER_ADDR_LEN);
+	memcpy(req->bssid, mgmt->bssid, ETHER_ADDR_LEN);
+	req->body_len = htod16((uint16)body_len);
+	memcpy(req->body, buf + DOT11_MGMT_HDR_LEN, body_len);
+	err = wldev_ioctl_set(dev, WLC_HOST_SAE_TX_AUTH, req, req_len);
+	MFREE(cfg->osh, req, req_len);
+	if (unlikely(err)) {
+		WL_ERR(("[%s] SAE auth TX failed (%d)\n", dev->name, err));
+	}
+
+	return err;
+}
+
+/*
+ * While SAE runs, the firmware sends up every received management frame as a
+ * raw 802.11 frame with FCS. Hands the SAE Auth frames from the AP to
+ * userspace and drops the rest.
+ */
+bool
+wl_cfg80211_host_sae_rx(struct net_device *ndev, const u8 *data, u32 len)
+{
+	struct bcm_cfg80211 *cfg = wl_get_cfg(ndev);
+	const struct ieee80211_mgmt *mgmt = (const struct ieee80211_mgmt *)data;
+	u32 frame_len = len;
+	int freq;
+
+	if (!cfg || !READ_ONCE(cfg->host_sae_active) || ndev != bcmcfg_to_prmry_ndev(cfg)) {
+		return false;
+	}
+	smp_rmb();
+
+	/* Firmware events still come as Ethernet frames */
+	if (len >= ETHER_HDR_LEN &&
+		ntoh16(((const struct ether_header *)data)->ether_type) == ETHER_TYPE_BRCM) {
+		return false;
+	}
+
+	if (len < offsetof(struct ieee80211_mgmt, u.auth.variable) + WL_HOST_SAE_FCS_LEN ||
+		!ieee80211_is_auth(mgmt->frame_control) ||
+		le16_to_cpu(mgmt->u.auth.auth_alg) != WLAN_AUTH_SAE ||
+		memcmp(mgmt->da, ndev->dev_addr, ETHER_ADDR_LEN) ||
+		memcmp(mgmt->bssid, cfg->host_sae_bssid, ETHER_ADDR_LEN)) {
+		return true;
+	}
+
+	if (~crc32_le(~0, data, len - WL_HOST_SAE_FCS_LEN) ==
+		get_unaligned_le32(data + len - WL_HOST_SAE_FCS_LEN)) {
+		frame_len -= WL_HOST_SAE_FCS_LEN;
+	}
+	freq = ieee80211_channel_to_frequency(CHSPEC_CHANNEL(cfg->host_sae_chspec),
+		CHSPEC_IS2G(cfg->host_sae_chspec) ? NL80211_BAND_2GHZ : NL80211_BAND_5GHZ);
+	cfg80211_rx_mgmt(ndev->ieee80211_ptr, freq, 0, data, frame_len, 0);
+
+	return true;
+}
+
+static int
+wl_cfg80211_external_auth(struct wiphy *wiphy, struct net_device *dev,
+	struct cfg80211_external_auth_params *params)
+{
+	struct bcm_cfg80211 *cfg = wiphy_priv(wiphy);
+	wl_extjoin_params_t *join;
+	u32 join_size;
+	s32 bssidx;
+	s32 err;
+
+	if (dev != bcmcfg_to_prmry_ndev(cfg)) {
+		return -EOPNOTSUPP;
+	}
+	cancel_delayed_work_sync(&cfg->host_sae_work);
+	if (!cfg->host_sae_active) {
+		WL_ERR(("[%s] external auth result without SAE in progress\n", dev->name));
+		return -EINVAL;
+	}
+
+	WL_INFORM_MEM(("[%s] SAE with " MACDBG " done, status %d\n",
+		dev->name, MAC2STRDBG(params->bssid), params->status));
+	if (memcmp(params->bssid, cfg->host_sae_bssid, ETHER_ADDR_LEN)) {
+		wl_host_sae_fail(cfg, dev, WLAN_STATUS_UNSPECIFIED_FAILURE);
+		return -EINVAL;
+	}
+	if (params->status != WLAN_STATUS_SUCCESS) {
+		wl_host_sae_fail(cfg, dev, params->status);
+		return 0;
+	}
+	if (!params->pmkid) {
+		WL_ERR(("[%s] no PMKID from userspace, set sae_pmkid_in_assoc=1\n", dev->name));
+		wl_host_sae_fail(cfg, dev, WLAN_STATUS_UNSPECIFIED_FAILURE);
+		return 0;
+	}
+
+	/* PMKSA caching: Open System auth, then the PMKID in the RSNE */
+	err = wl_host_sae_rsnie_set_pmkid(cfg->host_sae_rsnie, params->pmkid);
+	if (!err) {
+		err = wldev_iovar_setbuf(dev, "wpaie", cfg->host_sae_rsnie,
+			cfg->host_sae_rsnie[TLV_LEN_OFF] + TLV_HDR_LEN,
+			cfg->ioctl_buf, WLC_IOCTL_MAXLEN, &cfg->ioctl_buf_sync);
+	}
+	bssidx = wl_get_bssidx_by_wdev(cfg, dev->ieee80211_ptr);
+	if (!err && bssidx < 0) {
+		err = BCME_ERROR;
+	}
+
+	join = cfg->host_sae_join;
+	join_size = cfg->host_sae_join_size;
+	cfg->host_sae_join = NULL;
+	wl_host_sae_stop(cfg, dev);
+
+	if (!err) {
+		err = wldev_iovar_setbuf_bsscfg(dev, "join", join, join_size,
+			cfg->ioctl_buf, WLC_IOCTL_MAXLEN, bssidx, &cfg->ioctl_buf_sync);
+	}
+	if (unlikely(err)) {
+		WL_ERR(("[%s] join after SAE failed (%d)\n", dev->name, err));
+		MFREE(cfg->osh, join, join_size);
+		wl_clr_drv_status(cfg, CONNECTING, dev);
+		CFG80211_CONNECT_RESULT(dev, params->bssid, NULL, NULL, 0, NULL, 0,
+			WLAN_STATUS_UNSPECIFIED_FAILURE, GFP_KERNEL);
+		return 0;
+	}
+
+	/* Freed by wl_assoc_retry_cancel() */
+	cfg->assoc_retry_params = join;
+	cfg->assoc_retry_params_size = join_size;
+	WL_INFORM_MEM(("[%s] joining " MACDBG " after SAE\n", dev->name,
+		MAC2STRDBG(params->bssid)));
+
+	return 0;
+}
+#endif /* WL_HOST_SAE */
+
 static s32
 wl_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
 	struct cfg80211_connect_params *sme)
@@ -6269,6 +6801,15 @@ wl_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
 #ifdef ESCAN_CHANNEL_CACHE
 	memset(chanspec_list, 0, (sizeof(chanspec_t) * MAX_ROAM_CHANNEL));
 #endif /* ESCAN_CHANNEL_CACHE */
+
+	if (dev == bcmcfg_to_prmry_ndev(cfg) && wl_assoc_retry_cancel(cfg)) {
+		wl_clr_drv_status(cfg, CONNECTING, dev);
+	}
+#ifdef WL_HOST_SAE
+	if (dev == bcmcfg_to_prmry_ndev(cfg) && wl_host_sae_cancel(cfg, dev)) {
+		wl_clr_drv_status(cfg, CONNECTING, dev);
+	}
+#endif /* WL_HOST_SAE */
 
 	/* Connection attempted via linux-wireless */
 	wl_set_drv_status(cfg, CFG80211_CONNECT, dev);
@@ -6661,6 +7202,13 @@ wl_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
 	/* disable TDLS if number of connected interfaces is >= 1 */
 	wl_cfg80211_tdls_config(cfg, TDLS_STATE_CONNECT, false);
 #endif /* WLTDLS */
+#ifdef WL_HOST_SAE
+	if (dev == bcmcfg_to_prmry_ndev(cfg) && sme->auth_type == NL80211_AUTHTYPE_SAE) {
+		err = wl_host_sae_start(cfg, dev, sme, ext_join_params);
+		MFREE(cfg->osh, ext_join_params, join_params_size);
+		goto exit;
+	}
+#endif /* WL_HOST_SAE */
 	err = wldev_iovar_setbuf_bsscfg(dev, "join", ext_join_params, join_params_size,
 		cfg->ioctl_buf, WLC_IOCTL_MAXLEN, bssidx, &cfg->ioctl_buf_sync);
 	if (cfg->rcc_enabled) {
@@ -6686,7 +7234,13 @@ wl_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
 		"channel:%d rcc:%d\n",
 		dev->name, MAC2STRDBG((u8*)(&ext_join_params->assoc.bssid)),
 		ext_join_params->ssid.SSID, cfg->channel, cfg->rcc_enabled));
-	MFREE(cfg->osh, ext_join_params, join_params_size);
+	if (!err && dev == bcmcfg_to_prmry_ndev(cfg)) {
+		/* Freed by wl_assoc_retry_cancel() */
+		cfg->assoc_retry_params = ext_join_params;
+		cfg->assoc_retry_params_size = join_params_size;
+	} else {
+		MFREE(cfg->osh, ext_join_params, join_params_size);
+	}
 	if (err) {
 		wl_clr_drv_status(cfg, CONNECTING, dev);
 		if (err == BCME_UNSUPPORTED) {
@@ -6807,6 +7361,23 @@ wl_cfg80211_disconnect(struct wiphy *wiphy, struct net_device *dev,
 #ifdef DHD_4WAYM4_FAIL_DISCONNECT
 	dhd_cleanup_m4_state_work(dhdp, dhd_net2idx(dhdp->info, dev));
 #endif /* DHD_4WAYM4_FAIL_DISCONNECT */
+
+	if (dev == bcmcfg_to_prmry_ndev(cfg) && wl_assoc_retry_cancel(cfg)) {
+		WL_INFORM_MEM(("[%s] disconnect while waiting to retry\n", dev->name));
+		wl_clr_drv_status(cfg, CONNECTING, dev);
+		CFG80211_CONNECT_RESULT(dev, NULL, NULL, NULL, 0, NULL, 0,
+			WLAN_STATUS_UNSPECIFIED_FAILURE, GFP_KERNEL);
+		return 0;
+	}
+#ifdef WL_HOST_SAE
+	if (dev == bcmcfg_to_prmry_ndev(cfg) && wl_host_sae_cancel(cfg, dev)) {
+		WL_INFORM_MEM(("[%s] disconnect during SAE\n", dev->name));
+		wl_clr_drv_status(cfg, CONNECTING, dev);
+		CFG80211_CONNECT_RESULT(dev, NULL, NULL, NULL, 0, NULL, 0,
+			WLAN_STATUS_UNSPECIFIED_FAILURE, GFP_KERNEL);
+		return 0;
+	}
+#endif /* WL_HOST_SAE */
 
 	connected = wl_get_drv_status(cfg, CONNECTED, dev);
 	conn_in_progress = wl_get_drv_status(cfg, CONNECTING, dev);
@@ -9449,6 +10020,26 @@ wl_cfg80211_mgmt_tx(struct wiphy *wiphy, bcm_struct_cfgdev *cfgdev,
 		WL_ERR(("bad length:%zu\n", len));
 		return BCME_BADLEN;
 	}
+
+#ifdef WL_HOST_SAE
+	/* External auth frames come with the assoc frequency, which may be unset */
+	mgmt = (const struct ieee80211_mgmt *)buf;
+	if (len >= DOT11_MGMT_HDR_LEN && ieee80211_is_auth(mgmt->frame_control)) {
+		dev = cfgdev_to_wlc_ndev(cfgdev, cfg);
+		if (!dev) {
+			return -EINVAL;
+		}
+		err = wl_host_sae_tx(cfg, dev, buf, len);
+		if (!err) {
+			id = cfg->send_action_id++;
+			if (id == 0)
+				id = cfg->send_action_id++;
+			*cookie = id;
+			cfg80211_mgmt_tx_status(cfgdev, *cookie, buf, len, true, GFP_KERNEL);
+		}
+		return err;
+	}
+#endif /* WL_HOST_SAE */
 
 	if (channel == NULL) {
 		WL_ERR(("channel is NULL\n"));
@@ -12642,6 +13233,9 @@ static struct cfg80211_ops wl_cfg80211_ops = {
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 12, 0))
 	.channel_switch = wl_cfg80211_channel_switch,
 #endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(3, 12, 0) */
+#ifdef WL_HOST_SAE
+	.external_auth = wl_cfg80211_external_auth,
+#endif /* WL_HOST_SAE */
 };
 
 s32 wl_mode_to_nl80211_iftype(s32 mode)
@@ -12715,6 +13309,70 @@ int wl_features_set(u8 *array, uint8 len, u32 ftidx)
 	return BCME_OK;
 }
 
+#ifdef CONFIG_BCM4359
+#define WL_AKM_SUITE_DPP	0x506F9A02
+
+/* Without this list userspace assumes OWE, Suite B and FILS, which the firmware lacks */
+static const u32 wl_akm_suites_4359[] = {
+	WLAN_AKM_SUITE_8021X,
+	WLAN_AKM_SUITE_PSK,
+	WLAN_AKM_SUITE_FT_8021X,
+	WLAN_AKM_SUITE_FT_PSK,
+	WL_AKM_SUITE_SHA256_1X,
+	WL_AKM_SUITE_SHA256_PSK,
+	WL_AKM_SUITE_DPP,
+#ifdef WL_HOST_SAE
+	/* Keep last: listed only with a firmware that has the host SAE patch */
+	WLAN_AKM_SUITE_SAE,
+#define WL_HOST_SAE_AKMS	1u
+#else
+#define WL_HOST_SAE_AKMS	0u
+#endif /* WL_HOST_SAE */
+};
+
+#define WL_AKM_IFTYPES_4359	(BIT(NL80211_IFTYPE_STATION) | \
+	BIT(NL80211_IFTYPE_ADHOC) | \
+	BIT(NL80211_IFTYPE_AP) | \
+	BIT(NL80211_IFTYPE_P2P_CLIENT) | \
+	BIT(NL80211_IFTYPE_P2P_GO) | \
+	BIT(NL80211_IFTYPE_P2P_DEVICE))
+
+static const struct wiphy_iftype_akm_suites wl_iftype_akm_suites_4359[] = {
+	{
+		.iftypes_mask = WL_AKM_IFTYPES_4359,
+		.akm_suites = wl_akm_suites_4359,
+		.n_akm_suites = ARRAY_SIZE(wl_akm_suites_4359) - WL_HOST_SAE_AKMS,
+	},
+};
+
+#ifdef WL_HOST_SAE
+static const struct wiphy_iftype_akm_suites wl_iftype_akm_suites_4359_sae[] = {
+	{
+		.iftypes_mask = WL_AKM_IFTYPES_4359,
+		.akm_suites = wl_akm_suites_4359,
+		.n_akm_suites = ARRAY_SIZE(wl_akm_suites_4359),
+	},
+};
+
+/* The firmware is loaded at every up: advertise SAE only when this one can do it */
+static void
+wl_host_sae_update_wiphy(struct bcm_cfg80211 *cfg, struct net_device *ndev)
+{
+	struct wiphy *wiphy = bcmcfg_to_wiphy(cfg);
+
+	if (wl_host_sae_fw_supported(ndev)) {
+		wiphy->features |= NL80211_FEATURE_SAE;
+		wiphy->iftype_akm_suites = wl_iftype_akm_suites_4359_sae;
+	} else {
+		wiphy->features &= ~NL80211_FEATURE_SAE;
+		wiphy->iftype_akm_suites = wl_iftype_akm_suites_4359;
+	}
+	WL_INFORM_MEM(("host SAE %s\n",
+		(wiphy->features & NL80211_FEATURE_SAE) ? "supported" : "not supported"));
+}
+#endif /* WL_HOST_SAE */
+#endif /* CONFIG_BCM4359 */
+
 static s32 wl_setup_wiphy(struct wireless_dev *wdev, struct device *sdiofunc_dev, void *context)
 {
 	s32 err = 0;
@@ -12786,6 +13444,10 @@ static s32 wl_setup_wiphy(struct wireless_dev *wdev, struct device *sdiofunc_dev
 	wdev->wiphy->signal_type = CFG80211_SIGNAL_TYPE_MBM;
 	wdev->wiphy->cipher_suites = __wl_cipher_suites;
 	wdev->wiphy->n_cipher_suites = ARRAY_SIZE(__wl_cipher_suites);
+#ifdef CONFIG_BCM4359
+	wdev->wiphy->iftype_akm_suites = wl_iftype_akm_suites_4359;
+	wdev->wiphy->num_iftype_akm_suites = ARRAY_SIZE(wl_iftype_akm_suites_4359);
+#endif /* CONFIG_BCM4359 */
 	wdev->wiphy->max_remain_on_channel_duration = 5000;
 	wdev->wiphy->mgmt_stypes = wl_cfg80211_default_mgmt_stypes;
 #ifndef WL_POWERSAVE_DISABLED
@@ -14973,6 +15635,10 @@ wl_notify_connect_status(struct bcm_cfg80211 *cfg, bcm_struct_cfgdev *cfgdev,
 		} else if (wl_is_nonetwork(cfg, e)) {
 			WL_ERR(("connect failed event=%d e->status %d e->reason %d \n",
 				event, (int)ntoh32(e->status), (int)ntoh32(e->reason)));
+			if (wl_assoc_retry_schedule(cfg, ndev, event)) {
+				DHD_ENABLE_RUNTIME_PM((dhd_pub_t *)cfg->pub);
+				return 0;
+			}
 #ifdef WL_WPS_SYNC
 			if (wl_wps_session_update(ndev,
 				WPS_STATE_CONNECT_FAIL, e->addr.octet) == BCME_UNSUPPORTED) {
@@ -17949,6 +18615,10 @@ s32 wl_cfg80211_attach(struct net_device *ndev, void *context)
 #endif /* WL_ENABLE_P2P_IF || WL_NEWCFG_PRIVCMD_SUPPORT */
 
 	INIT_DELAYED_WORK(&cfg->pm_enable_work, wl_cfg80211_work_handler);
+	INIT_DELAYED_WORK(&cfg->assoc_retry_work, wl_assoc_retry_work);
+#ifdef WL_HOST_SAE
+	INIT_DELAYED_WORK(&cfg->host_sae_work, wl_host_sae_work);
+#endif /* WL_HOST_SAE */
 	mutex_init(&cfg->pm_sync);
 #ifdef WL_NAN
 	mutex_init(&cfg->nancfg.nan_sync);
@@ -18899,6 +19569,9 @@ static s32 __wl_cfg80211_up(struct bcm_cfg80211 *cfg)
 		return err;
 	(void)memcpy_s(wdev->wiphy->perm_addr, ETHER_ADDR_LEN,
 		bcmcfg_to_prmry_ndev(cfg)->perm_addr, ETHER_ADDR_LEN);
+#ifdef WL_HOST_SAE
+	wl_host_sae_update_wiphy(cfg, ndev);
+#endif /* WL_HOST_SAE */
 
 	/* Always bring up interface in STA mode.
 	* Did observe , if previous SofAP Bringup/cleanup
@@ -19052,6 +19725,11 @@ static s32 __wl_cfg80211_down(struct bcm_cfg80211 *cfg)
 
 	/* Delete pm_enable_work */
 	wl_add_remove_pm_enable_work(cfg, WL_PM_WORKQ_DEL);
+	wl_assoc_retry_cancel(cfg);
+#ifdef WL_HOST_SAE
+	cancel_delayed_work_sync(&cfg->host_sae_work);
+	wl_host_sae_clear(cfg);
+#endif /* WL_HOST_SAE */
 
 	if (cfg->p2p_supported) {
 		wl_clr_p2p_status(cfg, GO_NEG_PHASE);
