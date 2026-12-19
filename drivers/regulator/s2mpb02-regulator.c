@@ -10,6 +10,7 @@
 #include <linux/i2c.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/of_platform.h>
 #include <linux/regmap.h>
 #include <linux/regulator/driver.h>
 
@@ -206,7 +207,11 @@ static int s2mpb02_probe(struct i2c_client *client)
 	}
 
 	of_node_put(regulators_np);
-	return ret;
+	if (ret)
+		return ret;
+
+	/* The flash LED driver */
+	return devm_of_platform_populate(dev);
 }
 
 static const struct of_device_id s2mpb02_of_match[] = {
