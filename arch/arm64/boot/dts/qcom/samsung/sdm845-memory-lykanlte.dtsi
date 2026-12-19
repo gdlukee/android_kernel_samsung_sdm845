@@ -78,7 +78,7 @@
 	};
 
 	/* Bootloader log */
-	plog_region@a1100000 {
+	plog_mem: plog_region@a1100000 {
 		no-map;
 		reg = <0 0xa1100000 0 0x200000>;
 	};
@@ -93,7 +93,7 @@
 	};
 
 	/* Crash data handed to the bootloader upload mode */
-	sec_debug_region@a1400000 {
+	sec_debug_mem: sec_debug_region@a1400000 {
 		compatible = "removed-dma-pool";
 		no-map;
 		reg = <0 0xa1400000 0 0x800000>;
@@ -160,4 +160,13 @@
 
 &mem_client_3_size {
 	/delete-property/ qcom,allocate-on-request;
+};
+
+/ {
+	/* Bootloader logs, sec_log is at sec_debug + 0x200000 */
+	reserved_mem_dump {
+		compatible = "lineage,reserved-mem-dump";
+		memory-region = <&plog_mem>, <&sec_debug_mem>;
+		memory-region-names = "plog", "sec_debug";
+	};
 };
