@@ -608,8 +608,8 @@
 			 <&mdss_dp_pll DP_PHY_PLL_VCO_DIV_CLK>;
 		clock-names = "core_aux_clk", "core_usb_ref_clk_src",
 			"core_usb_ref_clk", "core_usb_cfg_ahb_clk",
-			"core_usb_pipe_clk", "ctrl_link_clk",
-			"ctrl_link_iface_clk", "ctrl_pixel_clk",
+			"core_usb_pipe_clk", "link_clk",
+			"link_iface_clk", "strm0_pixel_clk",
 			"crypto_clk", "pixel_clk_rcg", "pixel_parent";
 
 		qcom,aux-cfg0-settings = [20 00];
