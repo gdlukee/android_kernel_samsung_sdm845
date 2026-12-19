@@ -6,6 +6,7 @@
 
 #include <asm/unaligned.h>
 #include <linux/delay.h>
+#include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/input/mt.h>
 #include <linux/input/touchscreen.h>
@@ -14,6 +15,8 @@
 #include <linux/module.h>
 #include <linux/pm_runtime.h>
 #include <linux/regulator/consumer.h>
+#include <linux/slab.h>
+#include <linux/workqueue.h>
 
 /* commands */
 #define S6SY761_SENSE_ON		0x10
@@ -108,6 +111,16 @@ struct s6sy761_data {
 
 	u16 devid;
 	u8 tx_channel;
+
+	/*
+	 * Optional: two controllers, for the inner and outer panels of a
+	 * clamshell, share the bus behind a switch that follows the lid.
+	 */
+	struct gpio_desc *sel_gpio;
+	struct input_handler lid_handler;
+	struct work_struct lid_work;
+	bool lid_closed;
+	bool outer;
 };
 
 /*
@@ -303,6 +316,141 @@ static void s6sy761_release_contacts(struct s6sy761_data *sdata)
 	input_sync(sdata->input);
 }
 
+static void s6sy761_lid_work(struct work_struct *work)
+{
+	struct s6sy761_data *sdata = container_of(work, struct s6sy761_data,
+						  lid_work);
+	struct input_dev *input = sdata->input;
+	bool outer = READ_ONCE(sdata->lid_closed);
+	int ret;
+
+	/* Serialize against open and close */
+	mutex_lock(&input->mutex);
+
+	if (outer == sdata->outer)
+		goto out;
+
+	if (input->users) {
+		disable_irq(sdata->client->irq);
+		i2c_smbus_write_byte(sdata->client, S6SY761_SENSE_OFF);
+		s6sy761_release_contacts(sdata);
+	}
+
+	gpiod_set_value_cansleep(sdata->sel_gpio, outer);
+	sdata->outer = outer;
+	dev_info(&sdata->client->dev, "using the %s panel\n",
+		 outer ? "outer" : "inner");
+
+	if (input->users) {
+		msleep(10);
+
+		ret = s6sy761_start_sensing(sdata);
+		if (ret)
+			dev_err(&sdata->client->dev,
+				"failed to start sensing: %d\n", ret);
+
+		enable_irq(sdata->client->irq);
+	}
+
+out:
+	mutex_unlock(&input->mutex);
+}
+
+static void s6sy761_lid_event(struct input_handle *handle, unsigned int type,
+			      unsigned int code, int value)
+{
+	struct s6sy761_data *sdata = handle->private;
+
+	if (type != EV_SW || code != SW_LID)
+		return;
+
+	WRITE_ONCE(sdata->lid_closed, !!value);
+	queue_work(system_freezable_wq, &sdata->lid_work);
+}
+
+static int s6sy761_lid_connect(struct input_handler *handler,
+			       struct input_dev *dev,
+			       const struct input_device_id *id)
+{
+	struct s6sy761_data *sdata = handler->private;
+	struct input_handle *handle;
+	int ret;
+
+	handle = kzalloc(sizeof(*handle), GFP_KERNEL);
+	if (!handle)
+		return -ENOMEM;
+
+	handle->dev = dev;
+	handle->handler = handler;
+	handle->name = "s6sy761_lid";
+	handle->private = sdata;
+
+	ret = input_register_handle(handle);
+	if (ret)
+		goto err_free;
+
+	ret = input_open_device(handle);
+	if (ret)
+		goto err_unregister;
+
+	WRITE_ONCE(sdata->lid_closed, test_bit(SW_LID, dev->sw));
+	queue_work(system_freezable_wq, &sdata->lid_work);
+
+	return 0;
+
+err_unregister:
+	input_unregister_handle(handle);
+err_free:
+	kfree(handle);
+	return ret;
+}
+
+static void s6sy761_lid_disconnect(struct input_handle *handle)
+{
+	input_close_device(handle);
+	input_unregister_handle(handle);
+	kfree(handle);
+}
+
+static const struct input_device_id s6sy761_lid_ids[] = {
+	{
+		.flags = INPUT_DEVICE_ID_MATCH_EVBIT |
+			 INPUT_DEVICE_ID_MATCH_SWBIT,
+		.evbit = { BIT_MASK(EV_SW) },
+		.swbit = { [BIT_WORD(SW_LID)] = BIT_MASK(SW_LID) },
+	},
+	{ },
+};
+
+static void s6sy761_lid_unregister(void *data)
+{
+	struct s6sy761_data *sdata = data;
+
+	input_unregister_handler(&sdata->lid_handler);
+	cancel_work_sync(&sdata->lid_work);
+}
+
+static int s6sy761_lid_register(struct s6sy761_data *sdata)
+{
+	int ret;
+
+	INIT_WORK(&sdata->lid_work, s6sy761_lid_work);
+
+	sdata->lid_handler.event = s6sy761_lid_event;
+	sdata->lid_handler.connect = s6sy761_lid_connect;
+	sdata->lid_handler.disconnect = s6sy761_lid_disconnect;
+	sdata->lid_handler.name = "s6sy761_lid";
+	sdata->lid_handler.id_table = s6sy761_lid_ids;
+	sdata->lid_handler.private = sdata;
+
+	ret = input_register_handler(&sdata->lid_handler);
+	if (ret)
+		return ret;
+
+	return devm_add_action_or_reset(&sdata->client->dev,
+					s6sy761_lid_unregister, sdata);
+}
+
 static ssize_t s6sy761_sysfs_devid(struct device *dev,
 				struct device_attribute *attr, char *buf)
 {
@@ -457,6 +605,12 @@ static int s6sy761_probe(struct i2c_client *client,
 	if (err)
 		return err;
 
+	/* Start on the inner panel's controller */
+	sdata->sel_gpio = devm_gpiod_get_optional(&client->dev, "panel-select",
+						  GPIOD_OUT_LOW);
+	if (IS_ERR(sdata->sel_gpio))
+		return PTR_ERR(sdata->sel_gpio);
+
 	err = devm_add_action_or_reset(&client->dev, s6sy761_power_off, sdata);
 	if (err)
 		return err;
@@ -510,6 +664,12 @@ static int s6sy761_probe(struct i2c_client *client,
 	err = devm_device_add_group(&client->dev, &s6sy761_attribute_group);
 	if (err)
 		return err;
+
+	if (sdata->sel_gpio) {
+		err = s6sy761_lid_register(sdata);
+		if (err)
+			return err;
+	}
 
 	pm_runtime_enable(&client->dev);
 
