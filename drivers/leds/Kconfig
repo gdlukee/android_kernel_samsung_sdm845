@@ -826,6 +826,14 @@ config LEDS_QPNP_VIBRATOR
 	  manually or by the DTEST lines.It uses the android timed-output
 	  framework.
 
+config LEDS_S2MPB02
+	bool "Flash LED support for Samsung S2MPB02"
+	depends on LEDS_CLASS && REGULATOR_S2MPB02=y
+	help
+	  This option enables support for the flash and torch current sink
+	  of the Samsung S2MPB02 companion PMIC. The camera driver uses it
+	  for the flash, and the torch is also available as an LED.
+
 comment "LED Triggers"
 source "drivers/leds/trigger/Kconfig"
 
