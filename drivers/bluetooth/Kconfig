@@ -450,4 +450,11 @@ config BT_SLIM_QCA6390
 	  It is designed to adapt any future BT/FM device to implement a specific
 	  chip initialization process and control.
 
+config BT_BCM4359
+	bool "Samsung BCM4359 Bluetooth power control"
+	depends on RFKILL && OF_GPIO
+	help
+	  RFKILL driver toggling BT_REG_ON of the Broadcom BCM4359 on
+	  Samsung devices ("bcm,btdriver" device tree node).
+
 endmenu
