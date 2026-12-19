@@ -6,7 +6,11 @@ obj-$(CONFIG_SPECTRA_CAMERA) += cam_smmu/
 obj-$(CONFIG_SPECTRA_CAMERA) += cam_cpas/
 obj-$(CONFIG_SPECTRA_CAMERA) += cam_cdm/
 obj-$(CONFIG_SPECTRA_CAMERA) += cam_isp/
+ifeq ($(CONFIG_SEC_LYKANLTE_PROJECT),y)
+obj-$(CONFIG_SPECTRA_CAMERA) += cam_sensor_module_samsung/
+else
 obj-$(CONFIG_SPECTRA_CAMERA) += cam_sensor_module/
+endif
 obj-$(CONFIG_SPECTRA_CAMERA) += cam_icp/
 obj-$(CONFIG_SPECTRA_CAMERA) += cam_jpeg/
 obj-$(CONFIG_SPECTRA_CAMERA) += cam_fd/

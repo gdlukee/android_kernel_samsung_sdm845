@@ -36,10 +36,11 @@ uint8_t factory_ln_test;
 
 #if defined(CONFIG_CAMERA_DYNAMIC_MIPI)
 #include "cam_sensor_mipi.h"
-#define STREAM_ON_ADDR   0x100
 #define FRONT_SENSOR_ID_IMX320 0x320
 #define INVALID_MIPI_INDEX -1
 #endif
+
+#define STREAM_ON_ADDR   0x100
 
 #if defined(CONFIG_SENSOR_RETENTION)
 uint8_t sensor_retention_mode = RETENTION_INIT;
@@ -848,7 +849,7 @@ static int32_t cam_sensor_i2c_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 	void *arg)
 {
 	int32_t rc = 0;
-	uint64_t generic_ptr;
+	uintptr_t generic_ptr;
 	struct cam_control *ioctl_ctrl = NULL;
 	struct cam_packet *csl_packet = NULL;
 	struct cam_cmd_buf_desc *cmd_desc = NULL;
@@ -871,7 +872,7 @@ static int32_t cam_sensor_i2c_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 
 	rc = cam_mem_get_cpu_buf(
 		config.packet_handle,
-		(uint64_t *)&generic_ptr,
+		(uintptr_t *)&generic_ptr,
 		&len_of_buff);
 	if (rc < 0) {
 		CAM_ERR(CAM_SENSOR, "Failed in getting the buffer: %d", rc);
@@ -984,9 +985,7 @@ static int32_t cam_sensor_i2c_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 }
 
 static int32_t cam_sensor_i2c_modes_util(
-#if defined(CONFIG_CAMERA_DYNAMIC_MIPI)
 	struct cam_sensor_ctrl_t *s_ctrl,
-#endif
 	struct camera_io_master *io_master_info,
 	struct i2c_settings_list *i2c_list)
 {
@@ -1064,6 +1063,7 @@ static int32_t cam_sensor_i2c_modes_util(
 			return rc;
 		}
 
+#if defined(CONFIG_SENSOR_RETENTION)
 		if (i2c_list->i2c_settings.reg_setting[0].reg_addr == STREAM_ON_ADDR
 			&& i2c_list->i2c_settings.reg_setting[0].reg_data == 0x0
 			&& s_ctrl->sensordata->slave_info.sensor_id == RETENTION_SENSOR_ID) {
@@ -1085,6 +1085,7 @@ static int32_t cam_sensor_i2c_modes_util(
 			&& s_ctrl->sensordata->slave_info.sensor_id == RETENTION_SENSOR_ID) {
 			CAM_INFO(CAM_SENSOR, "[SENSOR_DBG] Stream on");
 		}
+#endif
 	} else if (i2c_list->op_code == CAM_SENSOR_I2C_WRITE_SEQ) {
 		rc = camera_io_dev_write_continuous(
 			io_master_info,
@@ -1268,7 +1269,7 @@ int32_t cam_handle_mem_ptr(uint64_t handle, struct cam_sensor_ctrl_t *s_ctrl)
 	struct cam_cmd_buf_desc *cmd_desc;
 
 	rc = cam_mem_get_cpu_buf(handle,
-		(uint64_t *)&packet, &len);
+		(uintptr_t *)&packet, &len);
 	if (rc < 0) {
 		CAM_ERR(CAM_SENSOR, "Failed to get the command Buffer");
 		return -EINVAL;
@@ -1289,7 +1290,7 @@ int32_t cam_handle_mem_ptr(uint64_t handle, struct cam_sensor_ctrl_t *s_ctrl)
 		if (!(cmd_desc[i].length))
 			continue;
 		rc = cam_mem_get_cpu_buf(cmd_desc[i].mem_handle,
-			(uint64_t *)&cmd_buf1, &len);
+			(uintptr_t *)&cmd_buf1, &len);
 		if (rc < 0) {
 			CAM_ERR(CAM_SENSOR,
 				"Failed to parse the command Buffer Header");
@@ -2298,15 +2299,9 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 		if (i2c_set->is_settings_valid == 1) {
 			list_for_each_entry(i2c_list,
 				&(i2c_set->list_head), list) {
-#if defined(CONFIG_CAMERA_DYNAMIC_MIPI)
 				rc = cam_sensor_i2c_modes_util(s_ctrl,
 					&(s_ctrl->io_master_info),
 					i2c_list);
-#else
-				rc = cam_sensor_i2c_modes_util(
-					&(s_ctrl->io_master_info),
-					i2c_list);
-#endif
 				if (rc < 0) {
 					CAM_ERR(CAM_SENSOR,
 						"Failed to apply settings: %d",
@@ -2325,15 +2320,9 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 			i2c_set->request_id == req_id) {
 			list_for_each_entry(i2c_list,
 				&(i2c_set->list_head), list) {
-#if defined(CONFIG_CAMERA_DYNAMIC_MIPI)
 				rc = cam_sensor_i2c_modes_util(s_ctrl,
 					&(s_ctrl->io_master_info),
 					i2c_list);
-#else
-				rc = cam_sensor_i2c_modes_util(
-					&(s_ctrl->io_master_info),
-					i2c_list);
-#endif
 				if (rc < 0) {
 					CAM_ERR(CAM_SENSOR,
 						"Failed to apply settings: %d",

@@ -47,6 +47,11 @@
 /* CAM_PERF: Used for performance (clock, BW etc) logs */
 #define CAM_PERF       (1 << 25)
 
+#define CAM_APERTURE   (1 << 26)
+
+/* CAM_HWB: Samsung camera hardware error statistics */
+#define CAM_HWB        (1 << 27)
+
 #define STR_BUFFER_MAX_LENGTH  1024
 
 /*

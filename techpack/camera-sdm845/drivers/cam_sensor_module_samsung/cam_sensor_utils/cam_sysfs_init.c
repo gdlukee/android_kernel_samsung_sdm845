@@ -12,6 +12,9 @@
 #include <linux/platform_device.h>
 #include <linux/module.h>
 #include <linux/kernel.h>
+#if defined(CONFIG_LEDS_S2MPB02)
+#include <linux/leds-s2mpb02.h>
+#endif
 #include "cam_ois_core.h"
 #include "cam_eeprom_dev.h"
 #include "cam_actuator_core.h"
@@ -2157,6 +2160,62 @@ static DEVICE_ATTR(fallback, S_IRUGO|S_IWUSR|S_IWGRP,
 		dual_fallback_show, dual_fallback_store);
 #endif
 
+#if defined(CONFIG_LEDS_S2MPB02)
+/*
+ * The camera HAL drives the torch through this node, with the values of the
+ * stock driver: 0 off, 1 default current, 1001 - 1010 flashlight levels,
+ * 2001 - 2015 raw current steps.
+ */
+#define REAR_FLASH_OFF		0
+#define REAR_FLASH_DEFAULT	1
+#define REAR_FLASH_LEVEL_BASE	1000
+#define REAR_FLASH_STEP_BASE	2000
+
+/* Torch currents of the stock flashlight levels, in 20 mA steps */
+static const int rear_flash_level_steps[] = { 2, 3, 4, 4, 6, 7, 9, 9, 9, 10 };
+
+static int rear_flash_value;
+
+static ssize_t rear_flash_show(struct device *dev,
+			       struct device_attribute *attr, char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "%d\n", READ_ONCE(rear_flash_value));
+}
+
+static ssize_t rear_flash_store(struct device *dev,
+				struct device_attribute *attr,
+				const char *buf, size_t size)
+{
+	int value, step, ret;
+
+	if (kstrtoint(buf, 10, &value))
+		return -EINVAL;
+
+	if (value == REAR_FLASH_OFF)
+		step = 0;
+	else if (value == REAR_FLASH_DEFAULT)
+		step = S2MPB02_TORCH_OUT_I_60MA;
+	else if (value > REAR_FLASH_LEVEL_BASE &&
+		 value <= REAR_FLASH_LEVEL_BASE +
+			  (int)ARRAY_SIZE(rear_flash_level_steps))
+		step = rear_flash_level_steps[value - REAR_FLASH_LEVEL_BASE - 1];
+	else if (value > REAR_FLASH_STEP_BASE &&
+		 value <= REAR_FLASH_STEP_BASE + S2MPB02_TORCH_OUT_I_MAX)
+		step = value - REAR_FLASH_STEP_BASE;
+	else
+		return -EINVAL;
+
+	ret = s2mpb02_led_en(S2MPB02_TORCH_LED_1, step,
+			     S2MPB02_LED_TURN_WAY_I2C);
+	if (ret)
+		return ret;
+
+	WRITE_ONCE(rear_flash_value, value);
+	return size;
+}
+static DEVICE_ATTR(rear_flash, 0664, rear_flash_show, rear_flash_store);
+#endif
+
 static int __init cam_sysfs_init(void)
 {
 	struct device		  *cam_dev_back;
@@ -2171,6 +2230,9 @@ static int __init cam_sysfs_init(void)
 	struct device		  *cam_dev_ois;
 #if defined(CONFIG_CAMERA_SSM_I2C_ENV)
 	struct device		  *cam_dev_ssm;
+#endif
+#if defined(CONFIG_LEDS_S2MPB02)
+	struct device		  *cam_dev_flash;
 #endif
 	struct kobject *SVC = 0;
 	int ret = 0;
@@ -2607,6 +2669,18 @@ static int __init cam_sysfs_init(void)
 			dev_attr_ois_exif.attr.name);
 		ret = -ENODEV;
 	}
+
+#if defined(CONFIG_LEDS_S2MPB02)
+	cam_dev_flash = device_create(camera_class, NULL, 0, NULL, "flash");
+	if (IS_ERR(cam_dev_flash)) {
+		pr_err("Failed to create cam_dev_flash device!\n");
+		ret = -ENODEV;
+	} else if (device_create_file(cam_dev_flash, &dev_attr_rear_flash) < 0) {
+		pr_err("Failed to create device file, %s\n",
+			dev_attr_rear_flash.attr.name);
+		ret = -ENODEV;
+	}
+#endif
 #if defined(CONFIG_CAMERA_DYNAMIC_MIPI)
 	if (device_create_file(cam_dev_front, &dev_attr_front_mipi_clock) < 0) {
 		pr_err("failed to create front device file, %s\n",

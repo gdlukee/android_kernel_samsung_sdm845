@@ -97,10 +97,8 @@ int32_t cam_csiphy_enable_hw(struct csiphy_device *csiphy_dev)
 		return rc;
 	}
 
-	rc = cam_soc_util_set_clk_rate(
-		soc_info->clk[csiphy_dev->csiphy_clk_index],
-		soc_info->clk_name[csiphy_dev->csiphy_clk_index],
-		soc_info->clk_rate[0][csiphy_dev->csiphy_clk_index]);
+	rc = cam_soc_util_set_src_clk_rate(soc_info,
+		soc_info->clk_rate[0][soc_info->src_clk_idx]);
 
 	if (rc < 0) {
 		CAM_ERR(CAM_CSIPHY, "csiphy_clk_set_rate failed rc: %d", rc);

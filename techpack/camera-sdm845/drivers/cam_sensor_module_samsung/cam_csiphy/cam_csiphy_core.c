@@ -17,168 +17,28 @@
 
 #include <soc/qcom/scm.h>
 #include <cam_mem_mgr.h>
-#include "qseecom_kernel.h"
 
 #define SCM_SVC_CAMERASS 0x18
 #define SECURE_SYSCALL_ID 0x6
-#define SECCAM_TA_NAME "sec_iris"
-#define SECCAM_QSEECOM_SBUFF_SIZE (64 * 1024)
 
 static int csiphy_dump;
-int load_ref_cnt;
 module_param(csiphy_dump, int, 0644);
-
-static DEFINE_SPINLOCK(secure_mode_lock);
-
-static int cam_refcnt_status(bool rw, bool protect)
-{
-	int ret = 0;
-
-	spin_lock(&secure_mode_lock);
-	switch (rw) {
-	case 0: // read
-		ret = load_ref_cnt;
-		break;
-	case 1: //write
-		{
-			if (protect) load_ref_cnt++;
-			else load_ref_cnt--;
-			ret = load_ref_cnt;
-		}
-		break;
-	}
-	spin_unlock(&secure_mode_lock);
-
-	return ret;
-}
 
 static int cam_csiphy_notify_secure_mode(int phy, bool protect)
 {
 	struct scm_desc desc = {0};
-	static struct qseecom_handle   *ta_qseecom_handle;
-	int32_t rc;
-	int ret = 0;
-	uint32_t retry = 0;
 
 	desc.arginfo = SCM_ARGS(2, SCM_VAL, SCM_VAL);
 	desc.args[0] = protect;
 	desc.args[1] = phy;
 
-	CAM_INFO(CAM_CSIPHY, "++ @@ phy : %d, protect : %d, load_ref_cnt %d", phy, protect, cam_refcnt_status(0,0));
-
-	if (protect) {
-		if (cam_refcnt_status(0,0) == 0)
-		{
-			CAM_INFO(CAM_CSIPHY, "Loading TA.....\n");
-#if 1
-			do {
-				rc = qseecom_start_app(
-					&ta_qseecom_handle,
-					SECCAM_TA_NAME,
-					SECCAM_QSEECOM_SBUFF_SIZE);
-				if (rc == -ENOMEM) {
-					CAM_ERR(CAM_CSIPHY, "retry Loading TA");
-					msleep(10);
-				}
-			} while ((rc == -ENOMEM) && (++retry < 30));
-#else
-			rc = qseecom_start_app(
-				&ta_qseecom_handle,
-				SECCAM_TA_NAME,
-				SECCAM_QSEECOM_SBUFF_SIZE);
-#endif
-			if (rc) {
-				CAM_ERR(CAM_CSIPHY, "TA Load failed\n");
-				//ret = -EINVAL;
-				return -EINVAL;
-			}
-		}
-
-		CAM_INFO(CAM_CSIPHY, "SCM CALL for protection\n");
-		if (scm_call2(SCM_SIP_FNID(SCM_SVC_CAMERASS, SECURE_SYSCALL_ID),
-			&desc)) {
-			CAM_ERR(CAM_CSIPHY, "scm call to hypervisor failed");
-			ret = -EINVAL;
-		}
-		else {
-			cam_refcnt_status(1, protect);
-		}
+	if (scm_call2(SCM_SIP_FNID(SCM_SVC_CAMERASS, SECURE_SYSCALL_ID),
+		&desc)) {
+		CAM_ERR(CAM_CSIPHY, "scm call to hypervisor failed");
+		return -EINVAL;
 	}
-	else {
-		BUG_ON (cam_refcnt_status(0,0) == 0);
-		CAM_INFO(CAM_CSIPHY, "SCM CALL for un-protection\n");
-		if (scm_call2(SCM_SIP_FNID(SCM_SVC_CAMERASS, SECURE_SYSCALL_ID),
-			&desc)) {
-			CAM_ERR(CAM_CSIPHY, "scm call to hypervisor failed");
-#if 1
-			CAM_INFO(CAM_CSIPHY, "[SCM_DBG] Try to recovery");
-			rc = qseecom_shutdown_app(&ta_qseecom_handle);
-			if (rc) {
-				CAM_ERR(CAM_CSIPHY, "TA UnLoad failed\n");
-				ret = -EINVAL;
-			}
-			CAM_INFO(CAM_CSIPHY, "[SCM_DBG] 1. TA Unload done");
-			msleep(10);
 
-			do {
-				rc = qseecom_start_app(
-					&ta_qseecom_handle,
-					SECCAM_TA_NAME,
-					SECCAM_QSEECOM_SBUFF_SIZE);
-				if (rc == -ENOMEM) {
-					CAM_ERR(CAM_CSIPHY, "[SCM_DBG] retry Loading TA");
-					msleep(10);
-				}
-			} while ((rc == -ENOMEM) && (++retry < 30));
-			CAM_INFO(CAM_CSIPHY, "[SCM_DBG] 2. TA load done");
-			msleep(10);
-
-			if (scm_call2(SCM_SIP_FNID(SCM_SVC_CAMERASS, SECURE_SYSCALL_ID),
-				&desc)) {
-				CAM_ERR(CAM_CSIPHY, "[SCM_DBG] scm call to hypervisor failed, recovery failed");
-				ret = -EINVAL;
-			} else {
-				CAM_ERR(CAM_CSIPHY, "[SCM_DBG] scm call to hypervisor success, recovery success");
-				ret = 0;
-			}
-			CAM_INFO(CAM_CSIPHY, "[SCM_DBG] 3. Recovery routine done %d", ret);
-#endif
-
-		}
-		cam_refcnt_status(1, protect);
-
-		if (cam_refcnt_status(0,0) == 0)
-		{
-			//Unload the TA when the last camera is switched back to non-secure mode
-			CAM_INFO(CAM_CSIPHY, "UnLoading TA.....\n");
-			rc = qseecom_shutdown_app(&ta_qseecom_handle);
-			if (rc) {
-				CAM_ERR(CAM_CSIPHY, "TA UnLoad failed\n");
-				ret = -EINVAL;
-			}
-		}
-	}
-	CAM_INFO(CAM_CSIPHY, "-- @@ phy : %d, protect : %d, load_ref_cnt %d, ret %d", phy, protect, cam_refcnt_status(0,0), ret);
-
-    return ret;
-
-/*
-reload_ta:
-   qseecom_shutdown_app(&ta_qseecom_handle);
-   rc = qseecom_start_app(
-       &ta_qseecom_handle,
-       SECCAM_TA_NAME,
-       SECCAM_QSEECOM_SBUFF_SIZE);
-   if (rc) {
-       CAM_ERR(CAM_CSIPHY, "TA Load failed\n");
-       return -EINVAL;
-   }
-   scm_call2(SCM_SIP_FNID(SCM_SVC_CAMERASS, SECURE_SYSCALL_ID), &desc);
-   if (!load_ref_cnt)
-       qseecom_shutdown_app(&ta_qseecom_handle);
-
-   return 0;
-*/
+	return 0;
 }
 
 void cam_csiphy_query_cap(struct csiphy_device *csiphy_dev,
@@ -220,7 +80,7 @@ int32_t cam_cmd_buf_parser(struct csiphy_device *csiphy_dev,
 	struct cam_config_dev_cmd *cfg_dev)
 {
 	int32_t                 rc = 0;
-	uint64_t                generic_ptr;
+	uintptr_t                generic_ptr;
 	struct cam_packet       *csl_packet = NULL;
 	struct cam_cmd_buf_desc *cmd_desc = NULL;
 	uint32_t                *cmd_buf = NULL;
@@ -233,7 +93,7 @@ int32_t cam_cmd_buf_parser(struct csiphy_device *csiphy_dev,
 	}
 
 	rc = cam_mem_get_cpu_buf((int32_t) cfg_dev->packet_handle,
-		(uint64_t *)&generic_ptr, &len);
+		(uintptr_t *)&generic_ptr, &len);
 	if (rc < 0) {
 		CAM_ERR(CAM_CSIPHY, "Failed to get packet Mem address: %d", rc);
 		return rc;
@@ -253,7 +113,7 @@ int32_t cam_cmd_buf_parser(struct csiphy_device *csiphy_dev,
 		csl_packet->cmd_buf_offset / 4);
 
 	rc = cam_mem_get_cpu_buf(cmd_desc->mem_handle,
-		(uint64_t *)&generic_ptr, &len);
+		(uintptr_t *)&generic_ptr, &len);
 	if (rc < 0) {
 		CAM_ERR(CAM_CSIPHY,
 			"Failed to get cmd buf Mem address : %d", rc);

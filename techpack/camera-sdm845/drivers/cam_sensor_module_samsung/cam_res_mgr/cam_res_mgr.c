@@ -16,6 +16,7 @@
 #include <linux/platform_device.h>
 #include <linux/slab.h>
 #include <linux/gpio.h>
+#include <linux/of_gpio.h>
 #include "cam_debug_util.h"
 #include "cam_res_mgr_api.h"
 #include "cam_res_mgr_private.h"
@@ -593,14 +594,13 @@ EXPORT_SYMBOL(cam_res_mgr_shared_clk_config);
 
 static int cam_res_mgr_parse_dt(struct device *dev)
 {
-	int rc = 0;
+	int rc = 0, i;
 	struct device_node *of_node = NULL;
 	struct cam_res_mgr_dt *dt = &cam_res->dt;
 
 	of_node = dev->of_node;
 
-	dt->num_shared_gpio = of_property_count_u32_elems(of_node,
-		"shared-gpios");
+	dt->num_shared_gpio = of_gpio_named_count(of_node, "shared-gpios");
 
 	if (dt->num_shared_gpio > MAX_SHARED_GPIO_SIZE ||
 		dt->num_shared_gpio <= 0) {
@@ -613,12 +613,15 @@ static int cam_res_mgr_parse_dt(struct device *dev)
 		return -EINVAL;
 	}
 
-	rc = of_property_read_u32_array(of_node, "shared-gpios",
-		dt->shared_gpio, dt->num_shared_gpio);
-	if (rc) {
-		CAM_ERR(CAM_RES, "Get shared gpio array failed.");
-		return -EINVAL;
+	for (i = 0; i < dt->num_shared_gpio; i++) {
+		rc = of_get_named_gpio(of_node, "shared-gpios", i);
+		if (rc < 0) {
+			CAM_ERR(CAM_RES, "Get shared gpio %d failed: %d", i, rc);
+			return rc;
+		}
+		dt->shared_gpio[i] = rc;
 	}
+	rc = 0;
 
 	dt->pinctrl_info.pinctrl = devm_pinctrl_get(dev);
 	if (IS_ERR_OR_NULL(dt->pinctrl_info.pinctrl)) {

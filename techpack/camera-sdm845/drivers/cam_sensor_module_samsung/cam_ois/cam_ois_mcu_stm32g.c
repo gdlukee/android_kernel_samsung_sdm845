@@ -2759,6 +2759,15 @@ bool cam_ois_sine_wavecheck(struct cam_ois_ctrl_t *o_ctrl, int threshold,
 		return false;
 }
 
+/*
+ * The MCU would be erased and flashed again after any I2C error while the
+ * version is read. It ships with the same firmware as in the vendor image,
+ * so don't risk it unless it is asked for.
+ */
+static bool ois_fw_update;
+module_param(ois_fw_update, bool, 0644);
+MODULE_PARM_DESC(ois_fw_update, "Allow flashing the OIS MCU firmware");
+
 int cam_ois_check_fw(struct cam_ois_ctrl_t *o_ctrl)
 {
 	int rc = 0, i = 0;
@@ -2862,7 +2871,7 @@ FW_UPDATE_RETRY:
 		CAM_INFO(CAM_OIS, "need update new rule version");
 		is_force_update = 1;
 	}
-	if (!is_empty_cal_ver || is_mcu_nack == true) {
+	if (ois_fw_update && (!is_empty_cal_ver || is_mcu_nack == true)) {
 		if (strncmp(o_ctrl->phone_ver, o_ctrl->module_ver, OIS_MCU_VERSION_SIZE) == '\0' || is_mcu_nack == true
 			|| is_force_update) { //check if it is same hw (phone ver = module ver)
 			if ((strncmp(o_ctrl->phone_ver, o_ctrl->module_ver, OIS_VER_SIZE) > '\0')

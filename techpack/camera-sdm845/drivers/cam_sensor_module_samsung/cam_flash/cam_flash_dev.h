@@ -19,6 +19,7 @@
 #include <linux/delay.h>
 #include <linux/io.h>
 #include <linux/of.h>
+#include <linux/gpio/consumer.h>
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <media/v4l2-subdev.h>
@@ -176,6 +177,8 @@ struct cam_flash_ctrl {
 	bool                            is_regulator_enabled;
 	struct led_trigger           *flash_trigger[CAM_FLASH_MAX_LED_TRIGGERS];
 	struct led_trigger           *torch_trigger[CAM_FLASH_MAX_LED_TRIGGERS];
+	/* Enable of the iris IR LED, high while the device is started */
+	struct gpio_desc               *iris_en;
 #if defined(CONFIG_SAMSUNG_SECURE_CAMERA)
 	struct msm_camera_gpio_num_info *gpio_num_info;
 #endif

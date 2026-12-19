@@ -16,13 +16,6 @@
 #include "cam_flash_soc.h"
 #include "cam_flash_core.h"
 
-#if defined(CONFIG_LEDS_S2MPB02)
-#include <cam_sensor_cmn_header.h>
-#include <cam_sensor_util.h>
-
-struct msm_pinctrl_info flash_pctrl;
-#endif
-
 static int32_t cam_flash_driver_cmd(struct cam_flash_ctrl *fctrl,
 		void *arg, struct cam_flash_private_soc *soc_private)
 {
@@ -161,16 +154,8 @@ static int32_t cam_flash_driver_cmd(struct cam_flash_ctrl *fctrl,
 			goto release_mutex;
 		}
 
-#if defined(CONFIG_SAMSUNG_SECURE_CAMERA)
-		if (fctrl->soc_info.gpio_data &&
-			fctrl->gpio_num_info &&
-			fctrl->gpio_num_info->valid[SENSOR_CUSTOM_GPIO1] == 1) {
-
-			gpio_set_value_cansleep(
-				fctrl->gpio_num_info->gpio_num[SENSOR_CUSTOM_GPIO1],
-				GPIOF_OUT_INIT_HIGH);
-		}
-#endif
+		if (fctrl->iris_en)
+			gpiod_set_value_cansleep(fctrl->iris_en, 1);
 		fctrl->flash_state = CAM_FLASH_STATE_START;
 		break;
 	}
@@ -189,16 +174,8 @@ static int32_t cam_flash_driver_cmd(struct cam_flash_ctrl *fctrl,
 			goto release_mutex;
 		}
 
-#if defined(CONFIG_SAMSUNG_SECURE_CAMERA)
-		if (fctrl->soc_info.gpio_data &&
-			fctrl->gpio_num_info &&
-			fctrl->gpio_num_info->valid[SENSOR_CUSTOM_GPIO1] == 1) {
-
-			gpio_set_value_cansleep(
-				fctrl->gpio_num_info->gpio_num[SENSOR_CUSTOM_GPIO1],
-				GPIOF_OUT_INIT_LOW);
-		}
-#endif
+		if (fctrl->iris_en)
+			gpiod_set_value_cansleep(fctrl->iris_en, 0);
 
 		fctrl->flash_state = CAM_FLASH_STATE_ACQUIRE;
 		break;
@@ -372,6 +349,16 @@ static int32_t cam_flash_platform_probe(struct platform_device *pdev)
 		return -EINVAL;
 	}
 
+	flash_ctrl->iris_en = devm_gpiod_get_optional(&pdev->dev, "iris-en",
+						      GPIOD_OUT_LOW);
+	if (IS_ERR(flash_ctrl->iris_en)) {
+		rc = PTR_ERR(flash_ctrl->iris_en);
+		if (rc != -EPROBE_DEFER)
+			CAM_ERR(CAM_FLASH, "iris-en gpio failed: %d", rc);
+		kfree(flash_ctrl);
+		return rc;
+	}
+
 	flash_ctrl->v4l2_dev_str.internal_ops =
 		&cam_flash_internal_ops;
 	flash_ctrl->v4l2_dev_str.ops = &cam_flash_subdev_ops;
@@ -397,18 +384,6 @@ static int32_t cam_flash_platform_probe(struct platform_device *pdev)
 
 	mutex_init(&(flash_ctrl->flash_mutex));
 	mutex_init(&(flash_ctrl->flash_wq_mutex));
-
-#if defined(CONFIG_LEDS_S2MPB02)
-	rc = msm_camera_pinctrl_init(&flash_pctrl, &pdev->dev);
-	if (rc >= 0) {
-		// make pin state to suspend
-		rc = pinctrl_select_state(flash_pctrl.pinctrl, flash_pctrl.gpio_state_suspend);
-		if (rc < 0) {
-			CAM_ERR(CAM_FLASH, "Cannot set pin to suspend state");
-			return rc;
-		}
-	}
-#endif
 
 	flash_ctrl->flash_state = CAM_FLASH_STATE_INIT;
 	CAM_DBG(CAM_FLASH, "Probe success");
