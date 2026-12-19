@@ -70,12 +70,12 @@
 };
 
 /*
- * USB-C and role switching are handled by the MAX77705 CCIC, which isn't
- * described yet: drop the EUD extcon so the controller stays in
- * peripheral mode.
+ * USB-C and role switching are handled by the MAX77705 CCIC through the
+ * Samsung USB notifier, not extcon: drop the EUD extcon.
  */
 &usb0 {
 	/delete-property/ extcon;
+	qcom,default-mode-none;
 };
 
 &qusb_phy0 {

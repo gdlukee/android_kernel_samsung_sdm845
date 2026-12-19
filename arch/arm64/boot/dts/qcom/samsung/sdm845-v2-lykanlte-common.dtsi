@@ -7,6 +7,7 @@
 #include "sdm845-display-lykanlte.dtsi"
 #include "sdm845-input-lykanlte.dtsi"
 #include "sdm845-board-lykanlte.dtsi"
+#include "sdm845-max77705-lykanlte.dtsi"
 
 / {
 	model = "Samsung Galaxy W2019";
