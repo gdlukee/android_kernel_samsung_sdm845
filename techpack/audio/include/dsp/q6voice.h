@@ -15,7 +15,7 @@
 #define SESSION_NAME_LEN 20
 #define NUM_OF_MEMORY_BLOCKS 1
 #define NUM_OF_BUFFERS 2
-#define VSS_NUM_CHANNELS_MAX 32
+#define VSS_NUM_CHANNELS_MAX 8
 #define VSS_CHANNEL_MAPPING_SIZE (sizeof(uint8_t) * VSS_NUM_CHANNELS_MAX)
 /*
  * BUFFER BLOCK SIZE based on
@@ -1991,7 +1991,6 @@ struct common_data {
 	bool is_destroy_cvd;
 	char cvd_version[CVD_VERSION_STRING_MAX_SIZE];
 	int cvp_version;
-	bool is_legacy_dsp_v2_firmware;
 	bool is_avcs_version_queried;
 	bool is_per_vocoder_cal_enabled;
 	bool is_sound_focus_resp_success;
