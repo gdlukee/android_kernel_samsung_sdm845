@@ -274,6 +274,8 @@ struct dsi_display {
 	u32 clk_gating_config;
 	bool queue_cmd_waits;
 	struct workqueue_struct *dma_cmd_workq;
+
+	struct dsi_display_flip *flip;
 };
 
 int dsi_display_dev_probe(struct platform_device *pdev);

@@ -20,6 +20,7 @@
 #include "dsi_pwr.h"
 #include "sde_dbg.h"
 #include "dsi_parser.h"
+#include "dsi_display_flip.h"
 
 #define to_dsi_display(x) container_of(x, struct dsi_display, host)
 #define INT_BASE_10 10
@@ -5219,6 +5220,13 @@ static int dsi_display_bind(struct device *dev,
 	/* register te irq handler */
 	dsi_display_register_te_irq(display);
 
+	rc = dsi_display_flip_init(display);
+	if (rc) {
+		DSI_ERR("[%s] failed to set up panel switching, rc=%d\n",
+			display->name, rc);
+		rc = 0;
+	}
+
 	goto error;
 
 error_host_deinit:
@@ -5263,6 +5271,8 @@ static void dsi_display_unbind(struct device *dev,
 		DSI_ERR("invalid display\n");
 		return;
 	}
+
+	dsi_display_flip_deinit(display);
 
 	mutex_lock(&display->display_lock);
 

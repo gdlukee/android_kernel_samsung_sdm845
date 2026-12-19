@@ -67,12 +67,18 @@ enum {
 	NUM_TP,
 };
 
-struct s6e3fa5_bl {
-	bool calibrated;
-	u32 level;
+/* Factory calibration of one panel */
+struct s6e3fa5_cal {
+	bool valid;
 	u8 elvss_otp[2];
 	u8 gamma[S6E3FA5_NUM_STEPS][S6E3FA5_GAMMA_LEN];
 	u8 hbm_gamma[S6E3FA5_NUM_HBM_STEPS][S6E3FA5_GAMMA_LEN];
+};
+
+struct s6e3fa5_bl {
+	u32 level;
+	/* Indexed by dsi_panel.sel on devices with two panels */
+	struct s6e3fa5_cal cal[2];
 };
 
 /* Smart dimming state derived from the panel calibration */
@@ -836,7 +842,7 @@ static void s6e3fa5_sd_gamma(const struct s6e3fa5_sd *sd, int step, u8 *out)
 }
 
 /* Interpolate between the maximum normal and the calibrated HBM gamma */
-static void s6e3fa5_hbm_gamma_init(struct s6e3fa5_bl *bl, const u8 *hbm)
+static void s6e3fa5_hbm_gamma_init(struct s6e3fa5_cal *cal, const u8 *hbm)
 {
 	const u8 *max = s6e3fa5_center_gamma;
 	int max_cd = s6e3fa5_steps[S6E3FA5_NUM_STEPS - 1].cd;
@@ -857,7 +863,7 @@ static void s6e3fa5_hbm_gamma_init(struct s6e3fa5_bl *bl, const u8 *hbm)
 	}
 
 	for (step = 0; step < S6E3FA5_NUM_HBM_STEPS; step++) {
-		u8 *out = bl->hbm_gamma[step];
+		u8 *out = cal->hbm_gamma[step];
 		s64 rate = div_s64((s64)(s6e3fa5_hbm_steps[step].cd - max_cd)
 				   << SD_SHIFT, hbm_cd - max_cd);
 
@@ -911,13 +917,13 @@ static int s6e3fa5_read_calibration(struct dsi_panel *panel, u8 *mtp,
 	return ret;
 }
 
-static int s6e3fa5_calibrate(struct dsi_panel *panel, struct s6e3fa5_bl *bl)
+static int s6e3fa5_calibrate(struct dsi_panel *panel, struct s6e3fa5_cal *cal)
 {
 	u8 mtp[S6E3FA5_GAMMA_LEN], hbm[S6E3FA5_HBM_MTP_LEN];
 	struct s6e3fa5_sd *sd;
 	int step, rc;
 
-	rc = s6e3fa5_read_calibration(panel, mtp, bl->elvss_otp, hbm);
+	rc = s6e3fa5_read_calibration(panel, mtp, cal->elvss_otp, hbm);
 	if (rc)
 		return rc;
 
@@ -927,17 +933,17 @@ static int s6e3fa5_calibrate(struct dsi_panel *panel, struct s6e3fa5_bl *bl)
 
 	s6e3fa5_sd_init(sd, mtp);
 	for (step = 0; step < S6E3FA5_NUM_STEPS - 1; step++)
-		s6e3fa5_sd_gamma(sd, step, bl->gamma[step]);
-	memcpy(bl->gamma[step], s6e3fa5_center_gamma, S6E3FA5_GAMMA_LEN);
+		s6e3fa5_sd_gamma(sd, step, cal->gamma[step]);
+	memcpy(cal->gamma[step], s6e3fa5_center_gamma, S6E3FA5_GAMMA_LEN);
 
 	kfree(sd);
 
-	s6e3fa5_hbm_gamma_init(bl, hbm);
+	s6e3fa5_hbm_gamma_init(cal, hbm);
 
 	return 0;
 }
 
-static int s6e3fa5_set_normal(struct dsi_panel *panel, struct s6e3fa5_bl *bl,
+static int s6e3fa5_set_normal(struct dsi_panel *panel, struct s6e3fa5_cal *cal,
 			      u32 level)
 {
 	const struct s6e3fa5_step *step;
@@ -969,19 +975,19 @@ static int s6e3fa5_set_normal(struct dsi_panel *panel, struct s6e3fa5_bl *bl,
 	memcpy(elvss, s6e3fa5_elvss, sizeof(elvss));
 	elvss[2] = step->elvss[0];
 	elvss[3] = step->elvss[1];
-	elvss[24] = bl->elvss_otp[0];
+	elvss[24] = cal->elvss_otp[0];
 
 	vint[0] = MCS_VINT;
 	vint[1] = 0xdb;
 	vint[2] = step->vint;
 
 	gamma[0] = MCS_GAMMA;
-	memcpy(&gamma[1], bl->gamma[i], S6E3FA5_GAMMA_LEN);
+	memcpy(&gamma[1], cal->gamma[i], S6E3FA5_GAMMA_LEN);
 
 	return s6e3fa5_send(panel, cmds, ARRAY_SIZE(cmds));
 }
 
-static int s6e3fa5_set_hbm(struct dsi_panel *panel, struct s6e3fa5_bl *bl,
+static int s6e3fa5_set_hbm(struct dsi_panel *panel, struct s6e3fa5_cal *cal,
 			   u32 level)
 {
 	u8 elvss[sizeof(s6e3fa5_elvss)], gamma[S6E3FA5_GAMMA_LEN + 1];
@@ -1004,11 +1010,11 @@ static int s6e3fa5_set_hbm(struct dsi_panel *panel, struct s6e3fa5_bl *bl,
 		;
 
 	gamma[0] = MCS_GAMMA;
-	memcpy(&gamma[1], bl->hbm_gamma[i], S6E3FA5_GAMMA_LEN);
+	memcpy(&gamma[1], cal->hbm_gamma[i], S6E3FA5_GAMMA_LEN);
 
 	memcpy(elvss, s6e3fa5_elvss, sizeof(elvss));
 	elvss[3] = s6e3fa5_hbm_steps[i].elvss;
-	elvss[24] = bl->elvss_otp[1];
+	elvss[24] = cal->elvss_otp[1];
 
 	return s6e3fa5_send(panel, cmds, ARRAY_SIZE(cmds));
 }
@@ -1016,24 +1022,25 @@ static int s6e3fa5_set_hbm(struct dsi_panel *panel, struct s6e3fa5_bl *bl,
 static int s6e3fa5_apply(struct dsi_panel *panel, struct s6e3fa5_bl *bl,
 			 u32 level)
 {
+	struct s6e3fa5_cal *cal = &bl->cal[panel->sel & 1];
 	int rc;
 
 	/* The calibration is in OTP memory and only needs reading once */
-	if (!bl->calibrated) {
-		rc = s6e3fa5_calibrate(panel, bl);
+	if (!cal->valid) {
+		rc = s6e3fa5_calibrate(panel, cal);
 		if (rc) {
 			DSI_ERR("[%s] failed to read calibration, rc=%d\n",
 				panel->name, rc);
 			return rc;
 		}
-		bl->calibrated = true;
+		cal->valid = true;
 	}
 
 	if (level >= S6E3FA5_HBM_MIN_LEVEL)
-		return s6e3fa5_set_hbm(panel, bl,
+		return s6e3fa5_set_hbm(panel, cal,
 				       min_t(u32, level, S6E3FA5_HBM_MAX_LEVEL));
 
-	return s6e3fa5_set_normal(panel, bl,
+	return s6e3fa5_set_normal(panel, cal,
 				  min_t(u32, level, S6E3FA5_MAX_LEVEL));
 }
 

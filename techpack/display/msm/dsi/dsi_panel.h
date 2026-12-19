@@ -186,6 +186,8 @@ struct dsi_panel {
 
 	struct mutex panel_lock;
 	struct drm_panel drm_panel;
+	/* Panel routed to the interface when there are two: 0 or 1 */
+	int sel;
 	struct mipi_dsi_host *host;
 	struct device *parent;
 
