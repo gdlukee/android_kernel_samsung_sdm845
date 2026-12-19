@@ -1759,6 +1759,32 @@ fail_cmd:
 	return ret;
 }
 
+/**
+ * afe_port_set_param - set a parameter of a module on a running AFE port
+ * @port_id: AFE port ID
+ * @module_id: module ID
+ * @param_id: parameter ID
+ * @data: parameter payload
+ * @size: payload size in bytes
+ *
+ * Returns 0 on success, or a negative error code.
+ */
+int afe_port_set_param(u16 port_id, u32 module_id, u32 param_id, void *data,
+		       u32 size)
+{
+	struct param_hdr_v3 param_hdr = {
+		.module_id = module_id,
+		.instance_id = INSTANCE_ID_0,
+		.param_id = param_id,
+		.param_size = size,
+	};
+
+	return q6afe_pack_and_set_param_in_band(port_id,
+						q6audio_get_port_index(port_id),
+						param_hdr, data);
+}
+EXPORT_SYMBOL(afe_port_set_param);
+
 static int q6afe_set_aanc_level(void)
 {
 	struct param_hdr_v3 param_hdr;

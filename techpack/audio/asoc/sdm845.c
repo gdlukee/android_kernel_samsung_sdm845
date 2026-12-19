@@ -6744,6 +6744,26 @@ static const struct of_device_id sdm845_asoc_machine_of_match[]  = {
 	{},
 };
 
+/* The speaker amplifier sits on QUAT MI2S, playback and V/I sense */
+static void msm_mi2s_use_max98512(struct device *dev,
+				  struct snd_soc_dai_link *links, int count)
+{
+	int i;
+
+	if (of_property_match_string(dev->of_node, "asoc-codec-names",
+				     "max98512") < 0)
+		return;
+
+	for (i = 0; i < count; i++) {
+		if (strcmp(links[i].name, LPASS_BE_QUAT_MI2S_RX) &&
+		    strcmp(links[i].name, LPASS_BE_QUAT_MI2S_TX))
+			continue;
+
+		links[i].codec_name = "max98512";
+		links[i].codec_dai_name = "max98512-aif1";
+	}
+}
+
 static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 {
 	struct snd_soc_card *card = NULL;
@@ -6807,6 +6827,9 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 			memcpy(msm_tavil_snd_card_dai_links + total_links,
 			       msm_mi2s_be_dai_links,
 			       sizeof(msm_mi2s_be_dai_links));
+			msm_mi2s_use_max98512(dev,
+				msm_tavil_snd_card_dai_links + total_links,
+				ARRAY_SIZE(msm_mi2s_be_dai_links));
 			total_links += ARRAY_SIZE(msm_mi2s_be_dai_links);
 		}
 		if (of_property_read_bool(dev->of_node,

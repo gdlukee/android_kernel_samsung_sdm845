@@ -179,6 +179,9 @@ endif
 ifdef CONFIG_SND_SOC_MSM_STUB
 	STUB_OBJS += msm_stub.o
 endif
+ifdef CONFIG_SND_SOC_MAX98512
+	MAX98512_OBJS += max98512.o
+endif
 ifdef CONFIG_SND_SOC_WCD_SPI
 	SPI_OBJS += wcd-spi.o
 endif
@@ -277,6 +280,9 @@ wsa881x_analog_dlkm-y := $(WSA881X_ANALOG_OBJS)
 
 obj-$(CONFIG_SND_SOC_MSM_STUB) += stub_dlkm.o
 stub_dlkm-y := $(STUB_OBJS)
+
+obj-$(CONFIG_SND_SOC_MAX98512) += max98512_dlkm.o
+max98512_dlkm-y := $(MAX98512_OBJS)
 
 obj-$(CONFIG_SND_SOC_WCD_CPE) += wcd_cpe_dlkm.o
 wcd_cpe_dlkm-y := $(WCD_CPE_OBJS)
