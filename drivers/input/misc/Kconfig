@@ -885,4 +885,11 @@ config INPUT_SC27XX_VIBRA
 	  To compile this driver as a module, choose M here. The module will
 	  be called sc27xx_vibra.
 
+config INPUT_CM36672P_IRIS
+	tristate "Capella CM36672P iris proximity sensor"
+	depends on I2C
+	help
+	  Say Y here to support the CM36672P proximity sensor next to the
+	  iris camera of the Samsung W2019, used as the IR LED interlock.
+
 endif
