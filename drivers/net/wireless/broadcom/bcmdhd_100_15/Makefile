@@ -340,15 +340,11 @@ DHDCFLAGS += -DDHD_4WAYM4_FAIL_DISCONNECT
 endif
 
 # Android Version Check from Platform source
-ifneq ($(ANDROID_VERSION),)
-MAJOR_VERSION := $(shell echo $(ANDROID_VERSION) | rev | cut -c 5- | rev)
+# The kernel build does not get the platform version; the vendor layout
+# (/data/vendor/conn, single nvram file) is the Android 10 one.
+PLATFORM_VERSION := 10
+MAJOR_VERSION := 10
 DHDCFLAGS += -DANDROID_PLATFORM_VERSION=$(MAJOR_VERSION)
-else
-ifneq ($(PLATFORM_VERSION),)
-MAJOR_VERSION := $(shell echo $(PLATFORM_VERSION) | cut -d "." -f 1)
-DHDCFLAGS += -DANDROID_PLATFORM_VERSION=$(MAJOR_VERSION)
-endif
-endif
 
 # Change Dump path by Android Global DE Policy
 ifeq ($(CONFIG_WLAN_VENDOR_DUMP_ENABLE),y)
@@ -1651,9 +1647,10 @@ DHDCFLAGS += -include "dhd_sec_feature.h"
 
 EXTRA_CFLAGS += $(DHDCFLAGS) -DDHD_DEBUG
 EXTRA_CFLAGS += -DSRCBASE=\"$(src)\"
-EXTRA_CFLAGS += -I$(src)/include/ -I$(src)/
-EXTRA_CFLAGS += $(call cc-option, -Wunused-but-set-variable)
-EXTRA_CFLAGS += $(call cc-option, -Wmaybe-uninitialized)
+EXTRA_CFLAGS += -I$(srctree)/$(src)/include/ -I$(srctree)/$(src)/
+EXTRA_CFLAGS += $(call cc-option, -Wno-unused-const-variable)
+EXTRA_CFLAGS += $(call cc-option, -Wno-vla)
+EXTRA_CFLAGS += $(call cc-option, -Wno-vla-extension)
 KBUILD_CFLAGS += -I$(LINUXDIR)/include -I$(CURDIR)
 
 DHDOFILES := dhd_pno.o dhd_common.o dhd_ip.o dhd_custom_gpio.o dhd_custom_sec.o \

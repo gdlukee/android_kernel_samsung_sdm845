@@ -74,7 +74,9 @@
 
 #include <linux/irq.h>
 #ifdef USE_SMMU_ARCH_MSM
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 14, 0))
 #include <asm/dma-iommu.h>
+#endif /* LINUX_VERSION_CODE < KERNEL_VERSION(4, 14, 0) */
 #include <linux/iommu.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
@@ -244,6 +246,25 @@ static struct pci_driver dhdpcie_driver = {
 int dhdpcie_init_succeeded = FALSE;
 
 #ifdef USE_SMMU_ARCH_MSM
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0))
+/*
+ * arm-smmu sets up the endpoint's domain from the "qcom,iommu-dma" property
+ * of its device tree node, only the DMA mask is left to the driver.
+ */
+static int dhdpcie_smmu_init(struct pci_dev *pdev, void *smmu_cxt)
+{
+	if (dma_set_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(64))) {
+		DHD_ERROR(("%s: DMA set 64bit mask failed.\n", __FUNCTION__));
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+static void dhdpcie_smmu_remove(struct pci_dev *pdev, void *smmu_cxt)
+{
+}
+#else
 static int dhdpcie_smmu_init(struct pci_dev *pdev, void *smmu_cxt)
 {
 	struct dma_iommu_mapping *mapping;
@@ -348,6 +369,7 @@ static void dhdpcie_smmu_remove(struct pci_dev *pdev, void *smmu_cxt)
 		smmu_info->smmu_mapping = NULL;
 	}
 }
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0) */
 #endif /* USE_SMMU_ARCH_MSM */
 
 #ifdef FORCE_TPOWERON
