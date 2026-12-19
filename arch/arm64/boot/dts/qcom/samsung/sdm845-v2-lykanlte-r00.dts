@@ -44,9 +44,11 @@
 	};
 };
 
-&keypad_i2c {
-	status = "okay";
+&keypad {
+	status = "disabled";
+};
 
+&keypad_i2c {
 	expander: gpio@22 {
 		compatible = "nxp,pcal6524";
 		reg = <0x22>;

@@ -58,13 +58,66 @@
 			bias-disable;
 		};
 
-		/* Route the touch I2C and IRQ to the inner (main) panel */
+		/* Routes the touch I2C and IRQ to the inner or outer panel */
 		sel {
 			pins = "gpio96";
 			function = "gpio";
 			drive-strength = <2>;
 			bias-disable;
-			output-low;
+		};
+	};
+
+	touchkey_i2c_default: touchkey_i2c_default {
+		mux {
+			pins = "gpio114", "gpio115";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio114", "gpio115";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	touchkey_int_default: touchkey_int_default {
+		mux {
+			pins = "gpio79";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio79";
+			drive-strength = <2>;
+			input-enable;
+			bias-disable;
+		};
+	};
+};
+
+&soc {
+	/* Touch keys under the outer panel */
+	touchkey_i2c: i2c-gpio-touchkey {
+		compatible = "i2c-gpio";
+		sda-gpios = <&tlmm 114 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&tlmm 115 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&touchkey_i2c_default>;
+
+		touchkey@20 {
+			compatible = "abov,mc96ft16xx";
+			reg = <0x20>;
+			interrupt-parent = <&tlmm>;
+			interrupts = <79 IRQ_TYPE_LEVEL_LOW>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&touchkey_int_default>;
+			vddo-supply = <&pm8998_s4>;
+			avdd-supply = <&s2mpb02_sub_l17>;
+			led-supply = <&s2mpb02_sub_l16>;
+			panel = <&dsi_s6e3fa5_ams420qw01_cmd>;
 		};
 	};
 };
@@ -88,5 +141,7 @@
 		pinctrl-0 = <&ts_default>;
 		vdd-supply = <&s2mpb02_sub_l9>;
 		avdd-supply = <&s2mpb02_sub_l14>;
+		/* Low for the inner panel, high for the outer one */
+		panel-select-gpios = <&tlmm 96 GPIO_ACTIVE_HIGH>;
 	};
 };

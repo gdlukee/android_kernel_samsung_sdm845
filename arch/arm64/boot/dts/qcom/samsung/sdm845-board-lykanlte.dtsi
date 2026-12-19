@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/interrupt-controller/irq.h>
 
 &firmware {
 	android {
@@ -143,6 +145,19 @@
 			bias-disable;
 		};
 	};
+
+	keypad_default: keypad_default {
+		mux {
+			pins = "gpio69", "gpio145";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio69", "gpio145";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
 };
 
 &soc {
@@ -156,7 +171,57 @@
 		#size-cells = <0>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&keypad_i2c_default>;
-		status = "disabled";
+
+		/* Not populated on rev 00 */
+		keypad: stmpe@40 {
+			compatible = "st,stmpe1801";
+			reg = <0x40>;
+			interrupt-parent = <&tlmm>;
+			interrupts = <145 IRQ_TYPE_LEVEL_LOW>;
+			reset-gpios = <&tlmm 69 GPIO_ACTIVE_LOW>;
+			vcc-supply = <&pm8998_s4>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&keypad_default>;
+			wakeup-source;
+
+			stmpe_keypad {
+				compatible = "st,stmpe-keypad";
+				/* button-backlight is the outer touch keys */
+				led-supply = <&pm8998_l22>;
+				st,led-label = "button-backlight1";
+				debounce-interval = <6>;
+				st,scan-count = <2>;
+				st,no-autorepeat;
+				keypad,num-rows = <5>;
+				keypad,num-columns = <5>;
+				linux,keymap = <
+					MATRIX_KEY(0, 0, KEY_SEND)
+					MATRIX_KEY(0, 1, KEY_BACKSPACE)
+					MATRIX_KEY(0, 2, 548) /* stock Samsung code, not mapped */
+					MATRIX_KEY(0, 3, KEY_HOMEPAGE)
+					MATRIX_KEY(0, 4, KEY_SELECT)
+					MATRIX_KEY(1, 0, KEY_1)
+					MATRIX_KEY(1, 1, KEY_2)
+					MATRIX_KEY(1, 2, KEY_3)
+					MATRIX_KEY(1, 3, KEY_LEFT)
+					MATRIX_KEY(1, 4, KEY_DOWN)
+					MATRIX_KEY(2, 0, KEY_4)
+					MATRIX_KEY(2, 1, KEY_5)
+					MATRIX_KEY(2, 2, KEY_6)
+					MATRIX_KEY(2, 3, KEY_BACK)
+					MATRIX_KEY(2, 4, KEY_RIGHT)
+					MATRIX_KEY(3, 0, KEY_7)
+					MATRIX_KEY(3, 1, KEY_8)
+					MATRIX_KEY(3, 2, KEY_9)
+					MATRIX_KEY(3, 3, KEY_UP)
+					MATRIX_KEY(4, 0, KEY_NUMERIC_STAR)
+					MATRIX_KEY(4, 1, KEY_0)
+					MATRIX_KEY(4, 2, KEY_NUMERIC_POUND)
+					/* Samsung KEY_RECENT */
+					MATRIX_KEY(4, 3, 254)
+				>;
+			};
+		};
 	};
 };
 

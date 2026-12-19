@@ -185,6 +185,18 @@
 					regulator-max-microvolt = <3000000>;
 				};
 
+				s2mpb02_sub_l16: ldo16 {
+					regulator-name = "s2mpb02-sub-ldo16";
+					regulator-min-microvolt = <3300000>;
+					regulator-max-microvolt = <3300000>;
+				};
+
+				s2mpb02_sub_l17: ldo17 {
+					regulator-name = "s2mpb02-sub-ldo17";
+					regulator-min-microvolt = <3300000>;
+					regulator-max-microvolt = <3300000>;
+				};
+
 				s2mpb02_sub_b1: buck1 {
 					regulator-name = "s2mpb02-sub-buck1";
 					regulator-min-microvolt = <1300000>;
