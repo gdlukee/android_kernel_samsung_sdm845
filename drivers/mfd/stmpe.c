@@ -9,6 +9,7 @@
 
 #include <linux/err.h>
 #include <linux/gpio.h>
+#include <linux/gpio/consumer.h>
 #include <linux/export.h>
 #include <linux/kernel.h>
 #include <linux/interrupt.h>
@@ -1323,6 +1324,7 @@ int stmpe_probe(struct stmpe_client_info *ci, enum stmpe_partnum partnum)
 {
 	struct stmpe_platform_data *pdata;
 	struct device_node *np = ci->dev->of_node;
+	struct gpio_desc *reset;
 	struct stmpe *stmpe;
 	int ret;
 
@@ -1362,6 +1364,14 @@ int stmpe_probe(struct stmpe_client_info *ci, enum stmpe_partnum partnum)
 		if (ret)
 			dev_warn(ci->dev, "failed to enable VIO supply\n");
 	}
+
+	reset = devm_gpiod_get_optional(ci->dev, "reset", GPIOD_OUT_LOW);
+	if (IS_ERR(reset))
+		return PTR_ERR(reset);
+	if (reset)
+		/* Released from reset if it was held there */
+		usleep_range(2000, 3000);
+
 	dev_set_drvdata(stmpe->dev, stmpe);
 
 	if (ci->init)
