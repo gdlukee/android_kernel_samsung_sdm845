@@ -39,6 +39,27 @@
 #define STMPE_KPC_DATA_COL		(0x7 << 0)
 #define STMPE_KPC_DATA_NOKEY_MASK	0x78
 
+/* The STMPE1801 has its own keypad controller register map */
+#define STMPE1801_KPC_ROW		0x30
+#define STMPE1801_KPC_COL_LOW		0x31
+#define STMPE1801_KPC_COL_HIGH		0x32
+#define STMPE1801_KPC_CTRL_LOW		0x33
+#define STMPE1801_KPC_CTRL_MID		0x34
+#define STMPE1801_KPC_CMD		0x36
+#define STMPE1801_KPC_DATA_BYTE0	0x3a
+
+#define STMPE1801_KPC_CTRL_LOW_SCAN_COUNT	(0xf << 4)
+#define STMPE1801_KPC_CTRL_MID_SCAN		(0x1 << 0)
+#define STMPE1801_KPC_CTRL_MID_DEBOUNCE		(0x7f << 1)
+#define STMPE1801_KPC_CMD_SCAN			(0x1 << 0)
+
+#define STMPE1801_KPC_DATA_ROW		(0x7 << 0)
+#define STMPE1801_KPC_DATA_COL		(0xf << 3)
+#define STMPE1801_KPC_DATA_NOKEY	0xf
+
+/* Events are queued: every read of the data bytes pops one entry */
+#define STMPE1801_KPC_FIFO_DEPTH	10
+
 #define STMPE_KEYPAD_MAX_DEBOUNCE	127
 #define STMPE_KEYPAD_MAX_SCAN_COUNT	15
 
@@ -50,6 +71,7 @@
 
 
 #define STMPE1601_NUM_DATA	5
+#define STMPE1801_NUM_DATA	5
 #define STMPE2401_NUM_DATA	3
 #define STMPE2403_NUM_DATA	5
 
@@ -88,6 +110,17 @@ static const struct stmpe_keypad_variant stmpe_keypad_variants[] = {
 		.max_rows		= 8,
 		.col_gpios		= 0x000ff,	/* GPIO 0 - 7 */
 		.row_gpios		= 0x0ff00,	/* GPIO 8 - 15 */
+	},
+	[STMPE1801] = {
+		/* Rows and columns are swapped compared to the others */
+		.auto_increment		= true,
+		.num_data		= STMPE1801_NUM_DATA,
+		.num_normal_data	= 3,
+		/* The chip has 10 columns, the keymap layout fits 8 */
+		.max_cols		= 8,
+		.max_rows		= 8,
+		.col_gpios		= 0x0ff00,	/* GPIO 8 - 15 */
+		.row_gpios		= 0x000ff,	/* GPIO 0 - 7 */
 	},
 	[STMPE2401] = {
 		.auto_increment		= false,
@@ -137,12 +170,21 @@ struct stmpe_keypad {
 	unsigned short keymap[STMPE_KEYPAD_KEYMAP_MAX_SIZE];
 };
 
+static bool stmpe_keypad_is_1801(const struct stmpe_keypad *keypad)
+{
+	return keypad->stmpe->partnum == STMPE1801;
+}
+
 static int stmpe_keypad_read_data(struct stmpe_keypad *keypad, u8 *data)
 {
 	const struct stmpe_keypad_variant *variant = keypad->variant;
 	struct stmpe *stmpe = keypad->stmpe;
 	int ret;
 	int i;
+
+	if (stmpe_keypad_is_1801(keypad))
+		return stmpe_block_read(stmpe, STMPE1801_KPC_DATA_BYTE0,
+					variant->num_data, data);
 
 	if (variant->auto_increment)
 		return stmpe_block_read(stmpe, STMPE_KPC_DATA_BYTE0,
@@ -159,33 +201,58 @@ static int stmpe_keypad_read_data(struct stmpe_keypad *keypad, u8 *data)
 	return 0;
 }
 
+/* Returns false if the data byte holds no key */
+static bool stmpe_keypad_report(struct stmpe_keypad *keypad, u8 data)
+{
+	struct input_dev *input = keypad->input;
+	bool up = data & STMPE_KPC_DATA_UP;
+	int row, col, code;
+
+	if (stmpe_keypad_is_1801(keypad)) {
+		row = data & STMPE1801_KPC_DATA_ROW;
+		col = (data & STMPE1801_KPC_DATA_COL) >> 3;
+		if (col == STMPE1801_KPC_DATA_NOKEY)
+			return false;
+		if (col >= STMPE_KEYPAD_MAX_COLS)
+			return true;
+	} else {
+		if ((data & STMPE_KPC_DATA_NOKEY_MASK)
+			== STMPE_KPC_DATA_NOKEY_MASK)
+			return false;
+		row = (data & STMPE_KPC_DATA_ROW) >> 3;
+		col = data & STMPE_KPC_DATA_COL;
+	}
+
+	code = MATRIX_SCAN_CODE(row, col, STMPE_KEYPAD_ROW_SHIFT);
+	input_event(input, EV_MSC, MSC_SCAN, code);
+	input_report_key(input, keypad->keymap[code], !up);
+	input_sync(input);
+
+	return true;
+}
+
 static irqreturn_t stmpe_keypad_irq(int irq, void *dev)
 {
 	struct stmpe_keypad *keypad = dev;
-	struct input_dev *input = keypad->input;
 	const struct stmpe_keypad_variant *variant = keypad->variant;
+	int entries = stmpe_keypad_is_1801(keypad) ?
+		      STMPE1801_KPC_FIFO_DEPTH : 1;
 	u8 fifo[MAX_NUM_DATA];
+	bool keys;
 	int ret;
 	int i;
 
-	ret = stmpe_keypad_read_data(keypad, fifo);
-	if (ret < 0)
-		return IRQ_NONE;
+	while (entries--) {
+		ret = stmpe_keypad_read_data(keypad, fifo);
+		if (ret < 0)
+			return IRQ_NONE;
 
-	for (i = 0; i < variant->num_normal_data; i++) {
-		u8 data = fifo[i];
-		int row = (data & STMPE_KPC_DATA_ROW) >> 3;
-		int col = data & STMPE_KPC_DATA_COL;
-		int code = MATRIX_SCAN_CODE(row, col, STMPE_KEYPAD_ROW_SHIFT);
-		bool up = data & STMPE_KPC_DATA_UP;
+		keys = false;
+		for (i = 0; i < variant->num_normal_data; i++)
+			keys |= stmpe_keypad_report(keypad, fifo[i]);
 
-		if ((data & STMPE_KPC_DATA_NOKEY_MASK)
-			== STMPE_KPC_DATA_NOKEY_MASK)
-			continue;
-
-		input_event(input, EV_MSC, MSC_SCAN, code);
-		input_report_key(input, keypad->keymap[code], !up);
-		input_sync(input);
+		if (!keys)
+			break;
 	}
 
 	return IRQ_HANDLED;
@@ -261,6 +328,41 @@ static int stmpe_keypad_altfunc_init(struct stmpe_keypad *keypad)
 	return 0;
 }
 
+static int stmpe1801_keypad_kpc_init(struct stmpe_keypad *keypad)
+{
+	struct stmpe *stmpe = keypad->stmpe;
+	int ret;
+
+	ret = stmpe_reg_write(stmpe, STMPE1801_KPC_ROW, keypad->rows);
+	if (ret < 0)
+		return ret;
+
+	ret = stmpe_reg_write(stmpe, STMPE1801_KPC_COL_LOW, keypad->cols);
+	if (ret < 0)
+		return ret;
+
+	ret = stmpe_reg_write(stmpe, STMPE1801_KPC_COL_HIGH, 0);
+	if (ret < 0)
+		return ret;
+
+	ret = stmpe_set_bits(stmpe, STMPE1801_KPC_CTRL_LOW,
+			     STMPE1801_KPC_CTRL_LOW_SCAN_COUNT,
+			     keypad->scan_count << 4);
+	if (ret < 0)
+		return ret;
+
+	ret = stmpe_set_bits(stmpe, STMPE1801_KPC_CTRL_MID,
+			     STMPE1801_KPC_CTRL_MID_SCAN |
+			     STMPE1801_KPC_CTRL_MID_DEBOUNCE,
+			     STMPE1801_KPC_CTRL_MID_SCAN |
+			     (keypad->debounce_ms << 1));
+	if (ret < 0)
+		return ret;
+
+	return stmpe_reg_write(stmpe, STMPE1801_KPC_CMD,
+			       STMPE1801_KPC_CMD_SCAN);
+}
+
 static int stmpe_keypad_chip_init(struct stmpe_keypad *keypad)
 {
 	const struct stmpe_keypad_variant *variant = keypad->variant;
@@ -280,6 +382,9 @@ static int stmpe_keypad_chip_init(struct stmpe_keypad *keypad)
 	ret = stmpe_keypad_altfunc_init(keypad);
 	if (ret < 0)
 		return ret;
+
+	if (stmpe_keypad_is_1801(keypad))
+		return stmpe1801_keypad_kpc_init(keypad);
 
 	ret = stmpe_reg_write(stmpe, STMPE_KPC_COL, keypad->cols);
 	if (ret < 0)
@@ -406,6 +511,9 @@ static int stmpe_keypad_probe(struct platform_device *pdev)
 static int stmpe_keypad_remove(struct platform_device *pdev)
 {
 	struct stmpe_keypad *keypad = platform_get_drvdata(pdev);
+
+	if (stmpe_keypad_is_1801(keypad))
+		stmpe_reg_write(keypad->stmpe, STMPE1801_KPC_CMD, 0);
 
 	stmpe_disable(keypad->stmpe, STMPE_BLOCK_KEYPAD);
 
