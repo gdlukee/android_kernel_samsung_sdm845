@@ -442,13 +442,20 @@ int snd_soc_put_volsw_sx(struct snd_kcontrol *kcontrol,
 	unsigned int mask = (1U << (fls(min + max) - 1)) - 1;
 	int err = 0;
 	unsigned int val, val_mask, val2 = 0;
+	unsigned int levels = max;
+
+	if (mc->platform_max && mc->platform_max < max)
+		levels = mc->platform_max;
+
+	/*
+	 * Qualcomm codecs describe signed volumes (-84..40 dB), where max is
+	 * the highest value and not the number of levels.
+	 */
+	if (min < 0)
+		levels -= min;
 
 	val = ucontrol->value.integer.value[0];
-	if (mc->platform_max && val > mc->platform_max)
-		return -EINVAL;
-	if (val > max)
-		return -EINVAL;
-	if (val < 0)
+	if (val > levels)
 		return -EINVAL;
 	val_mask = mask << shift;
 	val = (val + min) & mask;
@@ -461,9 +468,7 @@ int snd_soc_put_volsw_sx(struct snd_kcontrol *kcontrol,
 	if (snd_soc_volsw_is_stereo(mc)) {
 		val2 = ucontrol->value.integer.value[1];
 
-		if (mc->platform_max && val2 > mc->platform_max)
-			return -EINVAL;
-		if (val2 > max)
+		if (val2 > levels)
 			return -EINVAL;
 
 		val_mask = mask << rshift;
