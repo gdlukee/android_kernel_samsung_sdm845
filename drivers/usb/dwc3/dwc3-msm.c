@@ -46,6 +46,10 @@
 #include "dbm.h"
 #include "debug.h"
 #include "xhci.h"
+#if defined(CONFIG_CCIC_MAX77705)
+#include <linux/ccic/max77705_usbc.h>
+#include <linux/ccic/max77705_alternate.h>
+#endif
 
 static bool bc12_compliance;
 module_param(bc12_compliance, bool, 0644);
@@ -342,6 +346,8 @@ struct dwc3_msm {
 	atomic_t                in_p3;
 	unsigned int		lpm_to_suspend_delay;
 	enum plug_orientation	typec_orientation;
+	int			cc_dir_gpio;
+	bool			ext_event_pending;
 	u32			num_gsi_event_buffers;
 	struct dwc3_event_buffer **gsi_ev_buff;
 	int pm_qos_latency;
@@ -2731,6 +2737,9 @@ static int dwc3_msm_suspend(struct dwc3_msm *mdwc, bool enable_wakeup)
 	if (mdwc->lpm_flags & MDWC3_USE_PWR_EVENT_IRQ_FOR_WAKEUP)
 		enable_irq(mdwc->wakeup_irq[PWR_EVNT_IRQ].irq);
 
+#if defined(CONFIG_CCIC_ALTERNATE_MODE) && defined(CONFIG_CCIC_MAX77705)
+	max77705_set_usb_phy_completion(1);
+#endif
 	dev_info(mdwc->dev, "DWC3 in low power mode\n");
 	dbg_event(0xFF, "Ctl Sus", atomic_read(&dwc->in_lpm));
 
@@ -2911,6 +2920,9 @@ static int dwc3_msm_resume(struct dwc3_msm *mdwc)
 		schedule_delayed_work(&mdwc->perf_vote_work,
 			msecs_to_jiffies(1000 * PM_QOS_SAMPLE_SEC));
 
+#if defined(CONFIG_CCIC_ALTERNATE_MODE) && defined(CONFIG_CCIC_MAX77705)
+	max77705_set_usb_phy_completion(0);
+#endif
 	dbg_event(0xFF, "Ctl Res", atomic_read(&dwc->in_lpm));
 	mutex_unlock(&mdwc->suspend_resume_mutex);
 
@@ -2992,6 +3004,12 @@ static void dwc3_ext_event_notify(struct dwc3_msm *mdwc)
 	queue_delayed_work(mdwc->sm_usb_wq, &mdwc->sm_work, 0);
 }
 
+/* MAX77705 CCIC/MUIC drive VBUS/ID instead of extcon */
+static DEFINE_MUTEX(samsung_hook_lock);
+static struct dwc3_msm *samsung_mdwc;
+static int samsung_pending_vbus = -1;
+static int samsung_pending_id = -1;
+
 static void dwc3_resume_work(struct work_struct *w)
 {
 	struct dwc3_msm *mdwc = container_of(w, struct dwc3_msm, resume_work);
@@ -3046,6 +3064,10 @@ static void dwc3_resume_work(struct work_struct *w)
 			dwc->gadget.is_selfpowered = val.intval;
 		else
 			dwc->gadget.is_selfpowered = 0;
+	} else if (gpio_is_valid(mdwc->cc_dir_gpio)) {
+		mdwc->typec_orientation = gpio_get_value(mdwc->cc_dir_gpio) ?
+					ORIENTATION_CC2 : ORIENTATION_CC1;
+		dbg_event(0xFF, "cc_dir", mdwc->typec_orientation);
 	}
 
 skip_update:
@@ -3069,8 +3091,9 @@ skip_update:
 	 * dp/dm lines (and charging voltage).
 	 */
 	if (mdwc->drd_state == DRD_STATE_UNDEFINED &&
-		!edev && !mdwc->resume_pending)
+		!edev && !mdwc->resume_pending && !mdwc->ext_event_pending)
 		return;
+	mdwc->ext_event_pending = false;
 	/*
 	 * exit LPM first to meet resume timeline from device side.
 	 * resume_pending flag would prevent calling
@@ -3750,6 +3773,119 @@ static ssize_t usb_data_enabled_store(struct device *dev,
 }
 static DEVICE_ATTR_RW(usb_data_enabled);
 
+static void samsung_queue_event(struct dwc3_msm *mdwc)
+{
+	struct dwc3 *dwc = platform_get_drvdata(mdwc->dwc3);
+
+	if (dwc3_is_otg_or_drd(dwc) && !mdwc->in_restart) {
+		mdwc->ext_event_pending = true;
+		queue_work(mdwc->dwc3_wq, &mdwc->resume_work);
+	}
+}
+
+int dwc_msm_vbus_event(bool enable)
+{
+	struct dwc3_msm *mdwc;
+
+	mutex_lock(&samsung_hook_lock);
+	mdwc = samsung_mdwc;
+	if (!mdwc) {
+		samsung_pending_vbus = enable;
+		goto out;
+	}
+	dev_info(mdwc->dev, "%s: vbus %d\n", __func__, enable);
+	if (!enable)
+		mdwc->typec_orientation = ORIENTATION_NONE;
+	if (mdwc->vbus_active != enable) {
+		mdwc->vbus_active = enable;
+		samsung_queue_event(mdwc);
+	}
+out:
+	mutex_unlock(&samsung_hook_lock);
+	return 0;
+}
+EXPORT_SYMBOL(dwc_msm_vbus_event);
+
+int dwc_msm_id_event(bool enable)
+{
+	enum dwc3_id_state id = enable ? DWC3_ID_GROUND : DWC3_ID_FLOAT;
+	struct dwc3_msm *mdwc;
+
+	mutex_lock(&samsung_hook_lock);
+	mdwc = samsung_mdwc;
+	if (!mdwc) {
+		samsung_pending_id = enable;
+		goto out;
+	}
+	dev_info(mdwc->dev, "%s: host %d\n", __func__, enable);
+	if (!enable)
+		mdwc->typec_orientation = ORIENTATION_NONE;
+	if (mdwc->id_state != id) {
+		mdwc->id_state = id;
+		samsung_queue_event(mdwc);
+	}
+out:
+	mutex_unlock(&samsung_hook_lock);
+	return 0;
+}
+EXPORT_SYMBOL(dwc_msm_id_event);
+
+int gadget_speed(void)
+{
+	struct dwc3_msm *mdwc = READ_ONCE(samsung_mdwc);
+	struct dwc3 *dwc;
+
+	if (!mdwc)
+		return USB_SPEED_UNKNOWN;
+	dwc = platform_get_drvdata(mdwc->dwc3);
+	return dwc->gadget.speed;
+}
+EXPORT_SYMBOL(gadget_speed);
+
+void dwc3_set_selfpowered(u8 enabled)
+{
+	struct dwc3_msm *mdwc = READ_ONCE(samsung_mdwc);
+	struct dwc3 *dwc;
+
+	if (!mdwc)
+		return;
+	dwc = platform_get_drvdata(mdwc->dwc3);
+	if (enabled)
+		usb_gadget_set_selfpowered(&dwc->gadget);
+	else
+		usb_gadget_clear_selfpowered(&dwc->gadget);
+}
+EXPORT_SYMBOL(dwc3_set_selfpowered);
+
+int dwc3_msm_is_suspended(void)
+{
+	struct dwc3_msm *mdwc = READ_ONCE(samsung_mdwc);
+
+	if (!mdwc)
+		return 1;
+	if (mdwc->in_host_mode)
+		return 0;
+	return pm_runtime_suspended(mdwc->dev);
+}
+EXPORT_SYMBOL(dwc3_msm_is_suspended);
+
+/* 1 if the link is in compliance or loopback mode, 0 if not */
+int dwc3_gadget_get_cmply_link_state_wrapper(void)
+{
+	struct dwc3_msm *mdwc = READ_ONCE(samsung_mdwc);
+	struct dwc3 *dwc;
+	int state;
+
+	if (!mdwc)
+		return -ENODEV;
+	dwc = platform_get_drvdata(mdwc->dwc3);
+	if (!dwc->pullups_connected)
+		return -ENODEV;
+	state = dwc3_gadget_get_link_state(dwc);
+	return state == DWC3_LINK_STATE_CMPLY || state == DWC3_LINK_STATE_LPBK;
+}
+EXPORT_SYMBOL(dwc3_gadget_get_cmply_link_state_wrapper);
+
 static int dwc3_msm_probe(struct platform_device *pdev)
 {
 	struct device_node *node = pdev->dev.of_node, *dwc3_node;
@@ -3766,6 +3902,13 @@ static int dwc3_msm_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, mdwc);
 	mdwc->dev = &pdev->dev;
+
+	mdwc->cc_dir_gpio = of_get_named_gpio(pdev->dev.of_node,
+					      "samsung,cc_dir", 0);
+	if (gpio_is_valid(mdwc->cc_dir_gpio) &&
+	    devm_gpio_request_one(&pdev->dev, mdwc->cc_dir_gpio, GPIOF_IN,
+				  "usb_cc_dir"))
+		mdwc->cc_dir_gpio = -EINVAL;
 
 	INIT_LIST_HEAD(&mdwc->req_complete_list);
 	INIT_WORK(&mdwc->resume_work, dwc3_resume_work);
@@ -4122,7 +4265,15 @@ static int dwc3_msm_probe(struct platform_device *pdev)
 			break;
 		}
 
+		mutex_lock(&samsung_hook_lock);
+		if (samsung_pending_vbus >= 0)
+			mdwc->vbus_active = samsung_pending_vbus;
+		if (samsung_pending_id >= 0)
+			mdwc->id_state = samsung_pending_id ?
+					DWC3_ID_GROUND : DWC3_ID_FLOAT;
+		samsung_mdwc = mdwc;
 		dwc3_ext_event_notify(mdwc);
+		mutex_unlock(&samsung_hook_lock);
 	}
 
 	device_create_file(&pdev->dev, &dev_attr_orientation);
@@ -4151,6 +4302,11 @@ static int dwc3_msm_remove(struct platform_device *pdev)
 	struct dwc3_msm	*mdwc = platform_get_drvdata(pdev);
 	struct dwc3 *dwc = platform_get_drvdata(mdwc->dwc3);
 	int ret_pm;
+
+	mutex_lock(&samsung_hook_lock);
+	if (samsung_mdwc == mdwc)
+		samsung_mdwc = NULL;
+	mutex_unlock(&samsung_hook_lock);
 
 	device_remove_file(&pdev->dev, &dev_attr_mode);
 	device_remove_file(&pdev->dev, &dev_attr_usb_data_enabled);
@@ -4432,10 +4588,16 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 		msm_dwc3_perf_vote_update(mdwc, true);
 		schedule_delayed_work(&mdwc->perf_vote_work,
 				msecs_to_jiffies(1000 * PM_QOS_SAMPLE_SEC));
+#if defined(CONFIG_CCIC_ALTERNATE_MODE) && defined(CONFIG_CCIC_MAX77705)
+		max77705_set_host_turn_on_event(on);
+#endif
 	} else {
 		dev_dbg(mdwc->dev, "%s: turn off host\n", __func__);
 
 		usb_unregister_atomic_notify(&mdwc->usbdev_nb);
+#if defined(CONFIG_CCIC_ALTERNATE_MODE) && defined(CONFIG_CCIC_MAX77705)
+		max77705_set_host_turn_on_event(on);
+#endif
 		if (!IS_ERR_OR_NULL(mdwc->vbus_reg))
 			ret = regulator_disable(mdwc->vbus_reg);
 		if (ret) {
