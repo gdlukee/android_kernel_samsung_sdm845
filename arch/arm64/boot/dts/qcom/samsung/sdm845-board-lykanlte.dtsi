@@ -165,10 +165,218 @@
 	qcom,icnss@18800000 {
 		status = "disabled";
 	};
+
+	/* Looked up by compatible in dhd_custom_msm.c, no driver binds here */
+	bcmdhd_wlan {
+		compatible = "android,bcmdhd_wlan";
+		wlan-en-gpio = <&tlmm 99 0>;
+		wlan-host-wake-gpio = <&tlmm 116 0>;
+	};
+};
+
+&tlmm {
+	bcmdhd_wlan_en_default: bcmdhd_wlan_en_default {
+		mux {
+			pins = "gpio99";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio99";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+	};
+
+	bcmdhd_host_wake_default: bcmdhd_host_wake_default {
+		mux {
+			pins = "gpio116";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio116";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+	};
+};
+
+&soc {
+	/* GICD_SETSPI_NSR, the MSIs are SPI 672..703 */
+	pcie0_msi: qcom,pcie0_msi@17a00040 {
+		compatible = "qcom,pci-msi";
+		msi-controller;
+		reg = <0x17a00040 0x0>;
+		interrupt-parent = <&intc>;
+		interrupts = <GIC_SPI 672 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 673 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 674 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 675 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 676 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 677 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 678 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 679 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 680 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 681 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 682 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 683 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 684 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 685 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 686 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 687 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 688 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 689 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 690 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 691 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 692 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 693 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 694 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 695 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 696 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 697 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 698 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 699 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 700 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 701 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 702 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 703 IRQ_TYPE_EDGE_RISING>;
+	};
+};
+
+&pcie0 {
+	pinctrl-0 = <&pcie0_clkreq_default
+		&pcie0_perst_default
+		&pcie0_wake_default
+		&bcmdhd_wlan_en_default
+		&bcmdhd_host_wake_default>;
+
+	/*
+	 * sdm845-pcie.dtsi still follows the msm-4.9 binding; what follows
+	 * is what the 4.19 pci-msm driver looks up instead.
+	 */
+	interrupts = <0 1 2 3 4 5>;
+	interrupt-names = "int_msi", "int_a", "int_b", "int_c", "int_d",
+			  "int_global_int";
+	msi-parent = <&pcie0_msi>;
+
+	vreg-1p8-supply = <&pm8998_l26>;
+	vreg-0p9-supply = <&pm8998_l1>;
+	qcom,vreg-1p8-voltage-level = <1200000 1200000 24000>;
+	qcom,vreg-0p9-voltage-level = <880000 880000 24000>;
+
+	qcom,phy-status-bit = <6>;
+	qcom,phy-power-down-offset = <0x804>;
+
+	qcom,common-clk-en;
+	qcom,clk-power-manage-en;
+
+	pcie0_rp: pcie0_rp {
+		reg = <0 0 0 0 0>;
+		#address-cells = <5>;
+		#size-cells = <0>;
+
+		bcmdhd_pci: bcmdhd_pci {
+			reg = <0 0 0 0 0>;
+			qcom,iommu-group = <&bcmdhd_pci_iommu_group>;
+
+			/* SMMU stage 1 bypass, as on stock */
+			bcmdhd_pci_iommu_group: bcmdhd_pci_iommu_group {
+				qcom,iommu-dma = "bypass";
+			};
+		};
+	};
 };
 
 &pcie1 {
 	status = "disabled";
+};
+
+/* Bluetooth half of the BCM4359, on the SE6 HS UART (ttyHS0) */
+&soc {
+	bt_driver {
+		compatible = "bcm,btdriver";
+		bcm,bt-reset-gpio = <&pm8998_gpios 3 0>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&bt_en_default>;
+	};
+
+	bt_bluesleep {
+		compatible = "bcm,bluesleep";
+		bcm,bt-wake-gpio = <&tlmm 136 0>;
+		bcm,bt-host-wake-gpio = <&tlmm 108 0>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&bt_wake_default &bt_hostwake_default>;
+	};
+};
+
+&pm8998_gpios {
+	bt_en {
+		bt_en_default: bt_en_default {
+			pins = "gpio3";
+			function = "normal";
+			power-source = <0>;
+			input-disable;
+			output-low;
+		};
+	};
+};
+
+&tlmm {
+	bt_wake_default: bt_wake_default {
+		mux {
+			pins = "gpio136";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio136";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+	};
+
+	bt_hostwake_default: bt_hostwake_default {
+		mux {
+			pins = "gpio108";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio108";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+	};
+
+	bt_uart_default: bt_uart_default {
+		mux {
+			pins = "gpio45", "gpio46", "gpio47", "gpio48";
+			function = "qup6";
+		};
+
+		config {
+			pins = "gpio45", "gpio46", "gpio47", "gpio48";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+	};
+};
+
+&qupv3_se6_4uart {
+	pinctrl-0 = <&bt_uart_default>;
+	pinctrl-1 = <&bt_uart_default>;
+
+	/*
+	 * No RX wakeup interrupt: it injects the WCN3990 wakeup byte into
+	 * the HCI stream. The chip wakes the host through BT_HOST_WAKE.
+	 */
+	interrupts-extended = <&intc GIC_SPI 607 IRQ_TYPE_LEVEL_HIGH>;
+	/delete-property/ qcom,wakeup-byte;
+
+	status = "ok";
 };
 
 /* Warm reset on panic, recovery and bootloader reboots so ramoops survives */
