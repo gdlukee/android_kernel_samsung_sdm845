@@ -257,11 +257,28 @@ static irqreturn_t s6sy761_irq_handler(int irq, void *dev)
 	return IRQ_HANDLED;
 }
 
+/* A controller comes up from power on with sensing off */
+static int s6sy761_start_sensing(struct s6sy761_data *sdata)
+{
+	int ret;
+
+	ret = i2c_smbus_write_byte(sdata->client, S6SY761_CLEAR_EVENT_STACK);
+	if (ret)
+		return ret;
+
+	ret = i2c_smbus_write_word_data(sdata->client, S6SY761_TOUCH_FUNCTION,
+					S6SY761_MASK_TOUCH);
+	if (ret)
+		return ret;
+
+	return i2c_smbus_write_byte(sdata->client, S6SY761_SENSE_ON);
+}
+
 static int s6sy761_input_open(struct input_dev *dev)
 {
 	struct s6sy761_data *sdata = input_get_drvdata(dev);
 
-	return i2c_smbus_write_byte(sdata->client, S6SY761_SENSE_ON);
+	return s6sy761_start_sensing(sdata);
 }
 
 static void s6sy761_input_close(struct input_dev *dev)
@@ -272,6 +289,18 @@ static void s6sy761_input_close(struct input_dev *dev)
 	ret = i2c_smbus_write_byte(sdata->client, S6SY761_SENSE_OFF);
 	if (ret)
 		dev_err(&sdata->client->dev, "failed to turn off sensing\n");
+}
+
+static void s6sy761_release_contacts(struct s6sy761_data *sdata)
+{
+	int i;
+
+	for (i = 0; i < sdata->tx_channel; i++) {
+		input_mt_slot(sdata->input, i);
+		input_mt_report_slot_state(sdata->input, MT_TOOL_FINGER, false);
+	}
+	input_mt_sync_frame(sdata->input);
+	input_sync(sdata->input);
 }
 
 static ssize_t s6sy761_sysfs_devid(struct device *dev,
@@ -516,16 +545,32 @@ static int __maybe_unused s6sy761_suspend(struct device *dev)
 
 	s6sy761_power_off(sdata);
 
+	/* The controller loses its state, so it can't report the releases */
+	mutex_lock(&sdata->input->mutex);
+	if (sdata->input->users)
+		s6sy761_release_contacts(sdata);
+	mutex_unlock(&sdata->input->mutex);
+
 	return 0;
 }
 
 static int __maybe_unused s6sy761_resume(struct device *dev)
 {
 	struct s6sy761_data *sdata = dev_get_drvdata(dev);
+	int ret;
 
+	ret = s6sy761_power_on(sdata);
+
+	/* Sensing is off after power on, userspace keeps the device open */
+	mutex_lock(&sdata->input->mutex);
+	if (!ret && sdata->input->users)
+		ret = s6sy761_start_sensing(sdata);
+	mutex_unlock(&sdata->input->mutex);
+
+	/* The level interrupt is asserted while the controller is off */
 	enable_irq(sdata->client->irq);
 
-	return s6sy761_power_on(sdata);
+	return ret;
 }
 
 static const struct dev_pm_ops s6sy761_pm_ops = {
