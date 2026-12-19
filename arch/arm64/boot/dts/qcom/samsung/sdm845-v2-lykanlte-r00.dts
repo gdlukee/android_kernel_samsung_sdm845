@@ -67,3 +67,28 @@
 		};
 	};
 };
+
+/* The cameras are wired differently here */
+&cam_sensor_wide {
+	status = "disabled";
+};
+
+&cam_sensor_front {
+	status = "disabled";
+};
+
+&cam_sensor_tele {
+	status = "disabled";
+};
+
+&cam_sensor_front_full {
+	status = "disabled";
+};
+
+&cam_sensor_iris {
+	status = "disabled";
+};
+
+&cam_ois {
+	status = "disabled";
+};

@@ -108,6 +108,51 @@
 };
 
 &tlmm {
+	s2mpb02_i2c {
+		s2mpb02_i2c_default: s2mpb02_i2c_default {
+			mux {
+				pins = "gpio23", "gpio24";
+				function = "gpio";
+			};
+
+			config {
+				pins = "gpio23", "gpio24";
+				drive-strength = <2>;
+				bias-disable;
+			};
+		};
+	};
+
+	s2mpb03_i2c {
+		s2mpb03_i2c_default: s2mpb03_i2c_default {
+			mux {
+				pins = "gpio11", "gpio74";
+				function = "gpio";
+			};
+
+			config {
+				pins = "gpio11", "gpio74";
+				drive-strength = <2>;
+				bias-disable;
+			};
+		};
+	};
+
+	/* TORCH_EN and FLASH_EN, the LED is switched over I2C */
+	flash_led_default: flash_led_default {
+		mux {
+			pins = "gpio21", "gpio22";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio21", "gpio22";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
 	s2mpb02_sub_i2c {
 		s2mpb02_sub_i2c_default: s2mpb02_sub_i2c_default {
 			mux {
@@ -125,6 +170,166 @@
 };
 
 &soc {
+	/* Camera PMICs, the first one also has the flash LED driver */
+	s2mpb02_i2c: i2c-gpio-s2mpb02 {
+		compatible = "i2c-gpio";
+		sda-gpios = <&tlmm 23 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&tlmm 24 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&s2mpb02_i2c_default>;
+
+		pmic@59 {
+			compatible = "samsung,s2mpb02";
+			reg = <0x59>;
+
+			regulators {
+				s2mpb02_l3: ldo3 {
+					regulator-name = "s2mpb02-ldo3";
+					regulator-min-microvolt = <1000000>;
+					regulator-max-microvolt = <1000000>;
+				};
+
+				s2mpb02_l6: ldo6 {
+					regulator-name = "s2mpb02-ldo6";
+					regulator-min-microvolt = <1800000>;
+					regulator-max-microvolt = <1800000>;
+				};
+
+				s2mpb02_l7: ldo7 {
+					regulator-name = "s2mpb02-ldo7";
+					regulator-min-microvolt = <1800000>;
+					regulator-max-microvolt = <1800000>;
+				};
+
+				s2mpb02_l10: ldo10 {
+					regulator-name = "s2mpb02-ldo10";
+					regulator-min-microvolt = <1800000>;
+					regulator-max-microvolt = <1800000>;
+				};
+
+				s2mpb02_l11: ldo11 {
+					regulator-name = "s2mpb02-ldo11";
+					regulator-min-microvolt = <1200000>;
+					regulator-max-microvolt = <2950000>;
+				};
+
+				s2mpb02_l12: ldo12 {
+					regulator-name = "s2mpb02-ldo12";
+					regulator-min-microvolt = <2800000>;
+					regulator-max-microvolt = <2800000>;
+				};
+
+				s2mpb02_l14: ldo14 {
+					regulator-name = "s2mpb02-ldo14";
+					regulator-min-microvolt = <3300000>;
+					regulator-max-microvolt = <3300000>;
+				};
+
+				s2mpb02_l16: ldo16 {
+					regulator-name = "s2mpb02-ldo16";
+					regulator-min-microvolt = <3300000>;
+					regulator-max-microvolt = <3300000>;
+				};
+
+				s2mpb02_l17: ldo17 {
+					regulator-name = "s2mpb02-ldo17";
+					regulator-min-microvolt = <2800000>;
+					regulator-max-microvolt = <2800000>;
+				};
+
+				s2mpb02_l18: ldo18 {
+					regulator-name = "s2mpb02-ldo18";
+					regulator-min-microvolt = <3300000>;
+					regulator-max-microvolt = <3300000>;
+				};
+
+				s2mpb02_b1: buck1 {
+					regulator-name = "s2mpb02-buck1";
+					regulator-min-microvolt = <1300000>;
+					regulator-max-microvolt = <1300000>;
+					regulator-always-on;
+				};
+
+				s2mpb02_b2: buck2 {
+					regulator-name = "s2mpb02-buck2";
+					regulator-min-microvolt = <1300000>;
+					regulator-max-microvolt = <1300000>;
+					regulator-always-on;
+				};
+
+				s2mpb02_bb: buck-boost {
+					regulator-name = "s2mpb02-bb";
+					regulator-min-microvolt = <3500000>;
+					regulator-max-microvolt = <3500000>;
+					regulator-always-on;
+				};
+			};
+
+			led {
+				compatible = "samsung,s2mpb02-led";
+				pinctrl-names = "default";
+				pinctrl-0 = <&flash_led_default>;
+			};
+		};
+	};
+
+	s2mpb03_i2c: i2c-gpio-s2mpb03 {
+		compatible = "i2c-gpio";
+		sda-gpios = <&tlmm 11 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&tlmm 74 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&s2mpb03_i2c_default>;
+
+		pmic@56 {
+			compatible = "samsung,s2mpb03";
+			reg = <0x56>;
+
+			regulators {
+				s2mpb03_l2: ldo2 {
+					regulator-name = "s2mpb03-ldo2";
+					regulator-min-microvolt = <1100000>;
+					regulator-max-microvolt = <1100000>;
+				};
+
+				s2mpb03_l3: ldo3 {
+					regulator-name = "s2mpb03-ldo3";
+					regulator-min-microvolt = <1800000>;
+					regulator-max-microvolt = <1800000>;
+				};
+
+				s2mpb03_l4: ldo4 {
+					regulator-name = "s2mpb03-ldo4";
+					regulator-min-microvolt = <1100000>;
+					regulator-max-microvolt = <1100000>;
+				};
+
+				s2mpb03_l5: ldo5 {
+					regulator-name = "s2mpb03-ldo5";
+					regulator-min-microvolt = <3200000>;
+					regulator-max-microvolt = <3200000>;
+				};
+
+				s2mpb03_l6: ldo6 {
+					regulator-name = "s2mpb03-ldo6";
+					regulator-min-microvolt = <2850000>;
+					regulator-max-microvolt = <2850000>;
+				};
+
+				s2mpb03_l7: ldo7 {
+					regulator-name = "s2mpb03-ldo7";
+					regulator-min-microvolt = <2800000>;
+					regulator-max-microvolt = <2800000>;
+				};
+			};
+		};
+	};
+
 	/* Display, touch and microSD PMIC */
 	s2mpb02_sub_i2c: i2c-gpio-s2mpb02-sub {
 		compatible = "i2c-gpio";
@@ -141,6 +346,12 @@
 			reg = <0x59>;
 
 			regulators {
+				s2mpb02_sub_l3: ldo3 {
+					regulator-name = "s2mpb02-sub-ldo3";
+					regulator-min-microvolt = <1200000>;
+					regulator-max-microvolt = <1200000>;
+				};
+
 				s2mpb02_sub_l6: ldo6 {
 					regulator-name = "s2mpb02-sub-ldo6";
 					regulator-min-microvolt = <2950000>;
@@ -157,6 +368,18 @@
 					regulator-name = "s2mpb02-sub-ldo9";
 					regulator-min-microvolt = <1800000>;
 					regulator-max-microvolt = <1800000>;
+				};
+
+				s2mpb02_sub_l10: ldo10 {
+					regulator-name = "s2mpb02-sub-ldo10";
+					regulator-min-microvolt = <1800000>;
+					regulator-max-microvolt = <1800000>;
+				};
+
+				s2mpb02_sub_l11: ldo11 {
+					regulator-name = "s2mpb02-sub-ldo11";
+					regulator-min-microvolt = <2800000>;
+					regulator-max-microvolt = <2800000>;
 				};
 
 				s2mpb02_sub_l12: ldo12 {
