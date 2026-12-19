@@ -170,3 +170,10 @@
 &pcie1 {
 	status = "disabled";
 };
+
+/* Warm reset on panic, recovery and bootloader reboots so ramoops survives */
+&soc {
+	restart@10ac000 {
+		qcom,force-warm-reboot;
+	};
+};
