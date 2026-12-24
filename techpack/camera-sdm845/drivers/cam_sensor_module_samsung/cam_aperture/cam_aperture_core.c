@@ -244,15 +244,17 @@ int32_t cam_aperture_power_up(struct cam_aperture_ctrl_t *a_ctrl)
 	power_info->dev = soc_info->dev;
 
 	// Need to i2c lock, otherwise can make ois i2c fail
-	i2c_lock_adapter(a_ctrl->io_master_info.client->adapter);
+	i2c_lock_bus(a_ctrl->io_master_info.client->adapter, I2C_LOCK_SEGMENT);
 	rc = cam_sensor_core_power_up(power_info, soc_info);
 	if (rc) {
 		CAM_ERR(CAM_APERTURE,
 			"failed in aperture power up rc %d", rc);
-		i2c_unlock_adapter(a_ctrl->io_master_info.client->adapter);
+		i2c_unlock_bus(a_ctrl->io_master_info.client->adapter,
+			I2C_LOCK_SEGMENT);
 		return rc;
 	}
-	i2c_unlock_adapter(a_ctrl->io_master_info.client->adapter);
+	i2c_unlock_bus(a_ctrl->io_master_info.client->adapter,
+		I2C_LOCK_SEGMENT);
 
 	/* VREG needs some delay to power up */
 	usleep_range(2000, 2050);
