@@ -2681,14 +2681,18 @@ static void dp_catalog_set_exe_mode(struct dp_catalog *dp_catalog, char *mode)
 		catalog->read = dp_read_hw;
 		catalog->write = dp_write_hw;
 
-		dp_catalog->sub->read = dp_read_sub_hw;
-		dp_catalog->sub->write = dp_write_sub_hw;
+		if (dp_catalog->sub) {
+			dp_catalog->sub->read = dp_read_sub_hw;
+			dp_catalog->sub->write = dp_write_sub_hw;
+		}
 	} else {
 		catalog->read = dp_read_sw;
 		catalog->write = dp_write_sw;
 
-		dp_catalog->sub->read = dp_read_sub_sw;
-		dp_catalog->sub->write = dp_write_sub_sw;
+		if (dp_catalog->sub) {
+			dp_catalog->sub->read = dp_read_sub_sw;
+			dp_catalog->sub->write = dp_write_sub_sw;
+		}
 	}
 }
 
