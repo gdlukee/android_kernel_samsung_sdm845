@@ -3658,6 +3658,7 @@ struct dp_panel *dp_panel_get(struct dp_panel_in *in)
 	dp_panel->update_edid = dp_panel_update_edid;
 	dp_panel->read_mst_cap = dp_panel_read_mst_cap;
 	dp_panel->convert_to_dp_mode = dp_panel_convert_to_dp_mode;
+	dp_panel->get_min_req_link_rate = dp_panel_get_min_req_link_rate;
 	dp_panel->update_pps = dp_panel_update_pps;
 
 	sde_conn = to_sde_connector(dp_panel->connector);

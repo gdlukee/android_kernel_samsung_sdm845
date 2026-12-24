@@ -173,6 +173,7 @@ struct dp_panel {
 	void (*convert_to_dp_mode)(struct dp_panel *dp_panel,
 		const struct drm_display_mode *drm_mode,
 		struct dp_display_mode *dp_mode);
+	u32 (*get_min_req_link_rate)(struct dp_panel *dp_panel);
 	void (*update_pps)(struct dp_panel *dp_panel, char *pps_cmd);
 };
 

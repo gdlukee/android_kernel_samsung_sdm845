@@ -1055,4 +1055,8 @@ int msm_get_mixer_count(struct msm_drm_private *priv,
 		const struct drm_display_mode *mode,
 		const struct msm_resource_caps_info *res, u32 *num_lm);
 
+int msm_drm_register_notifier_client(struct notifier_block *nb);
+int msm_drm_unregister_notifier_client(struct notifier_block *nb);
+int __msm_drm_notifier_call_chain(unsigned long event, void *data);
+
 #endif /* __MSM_DRV_H__ */
