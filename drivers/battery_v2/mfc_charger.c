@@ -39,7 +39,9 @@
 #if defined(CONFIG_WIRELESS_IC_PARAM)
 #include <linux/sec_param.h>
 #endif
+#ifdef CONFIG_SPU_VERIFY
 #include <linux/spu-verify.h>
+#endif
 
 #define ENABLE 1
 #define DISABLE 0
@@ -3518,6 +3520,7 @@ static int mfc_chg_set_property(struct power_supply *psy,
 				}
 
 				if (charger->fw_cmd == SEC_WIRELESS_RX_SPU_MODE) {
+#ifdef CONFIG_SPU_VERIFY
 					if (spu_firmware_signature_verify("MFC", charger->fw_img, charger->fw_size) == (charger->fw_size - SPU_METADATA_SIZE(MFC))) {
 						pr_err("%s, spu_firmware_signature_verify success\n", __func__);
 						charger->fw_size -= SPU_METADATA_SIZE(MFC);
@@ -3525,6 +3528,10 @@ static int mfc_chg_set_property(struct power_supply *psy,
 						pr_err("%s, spu_firmware_signature_verify failed\n", __func__);
 						goto out;
 					}
+#else
+					pr_err("%s, CONFIG_SPU_VERIFY is not enabled\n", __func__);
+					goto out;
+#endif
 				}
 
 				filp_close(fp, current->files);
