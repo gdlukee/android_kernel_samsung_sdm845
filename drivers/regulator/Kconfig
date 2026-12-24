@@ -820,6 +820,12 @@ config REGULATOR_S2MPB03
 	  This driver supports the Samsung S2MPB03 camera PMIC, which
 	  provides seven LDOs over I2C.
 
+config DRV_SAMSUNG_PMIC
+	tristate "Samsung PMIC sysfs system"
+	depends on REGULATOR_S2MPB02 || REGULATOR_S2MPB03
+	help
+	  This driver supports a Samsung PMIC sysfs.
+
 config REGULATOR_S2MPS11
 	tristate "Samsung S2MPS11/13/14/15/S2MPU02 voltage regulator"
 	depends on MFD_SEC_CORE
