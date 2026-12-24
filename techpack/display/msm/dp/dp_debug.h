@@ -13,6 +13,7 @@
 #include "dp_aux.h"
 #include "dp_display.h"
 
+#ifndef CONFIG_SEC_DISPLAYPORT
 #define DP_DEBUG(fmt, ...)                                                   \
 	do {                                                                 \
 		if (unlikely(drm_debug & DRM_UT_KMS))                        \

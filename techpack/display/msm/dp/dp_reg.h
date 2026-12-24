@@ -392,8 +392,8 @@
 /* DP MMSS_CC registers */
 #define MMSS_DP_LINK_CMD_RCGR			(0x0138)
 #define MMSS_DP_LINK_CFG_RCGR			(0x013C)
-#define MMSS_DP_PIXEL_M				(0x0134)
-#define MMSS_DP_PIXEL_N				(0x0138)
+#define MMSS_DP_PIXEL_M				(0x0174)
+#define MMSS_DP_PIXEL_N				(0x0178)
 #define MMSS_DP_PIXEL1_M			(0x01CC)
 #define MMSS_DP_PIXEL1_N			(0x01D0)
 #define MMSS_DP_PIXEL_M_V200			(0x0130)

@@ -515,6 +515,13 @@ static int sde_rsc_switch_to_cmd(struct sde_rsc_priv *rsc,
 			goto end;
 	}
 
+#ifdef CONFIG_ARCH_SDM845
+	if (rsc->current_state == SDE_RSC_CLK_STATE) {
+		rc = STATE_UPDATE_NOT_ALLOWED;
+		goto end;
+	}
+#endif
+
 	/* any non-primary clk state client blocks the cmd state switch */
 	list_for_each_entry(client, &rsc->client_list, list)
 		if (client->current_state == SDE_RSC_CLK_STATE &&
