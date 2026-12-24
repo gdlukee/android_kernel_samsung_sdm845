@@ -103,6 +103,48 @@
 	};
 };
 
+&soc {
+	sde_dsi: qcom,dsi-display-primary {
+		compatible = "qcom,dsi-display";
+		label = "primary";
+
+		qcom,dsi-ctrl = <&mdss_dsi0>;
+		qcom,dsi-phy = <&mdss_dsi_phy0>;
+
+		clocks = <&mdss_dsi0_pll BYTECLK_MUX_0_CLK>,
+			 <&mdss_dsi0_pll PCLK_MUX_0_CLK>;
+		clock-names = "mux_byte_clk0", "mux_pixel_clk0";
+
+		pinctrl-names = "panel_active", "panel_suspend";
+		pinctrl-0 = <&sde_dsi_active &sde_te_active>;
+		pinctrl-1 = <&sde_dsi_suspend &sde_te_suspend>;
+
+		qcom,platform-reset-gpio = <&tlmm 6 0>;
+		qcom,platform-te-gpio = <&tlmm 10 0>;
+		qcom,panel-te-source = <0>;
+
+		vci-supply = <&s2dos05_l4>;
+		vdd3-supply = <&s2dos05_l1>;
+		vddr-supply = <&s2dos05_buck1>;
+
+		qcom,mdp = <&mdss_mdp>;
+	};
+
+	sde_wb: qcom,wb-display@0 {
+		compatible = "qcom,wb-display";
+		cell-index = <0>;
+		label = "wb_display";
+	};
+
+	ext_disp: qcom,msm-ext-disp {
+		compatible = "qcom,msm-ext-disp";
+
+		ext_disp_audio_codec: qcom,msm-ext-disp-audio-codec-rx {
+			compatible = "qcom,msm-ext-disp-audio-codec-rx";
+		};
+	};
+};
+
 &mdss_mdp {
 	connectors = <&sde_rscc &sde_wb &sde_dp &sde_dsi>;
 };
@@ -113,23 +155,4 @@
 					00 20 00 00
 					00 20 00 00
 					00 20 00 80];
-};
-
-&sde_dsi {
-	qcom,dsi-ctrl = <&mdss_dsi0>;
-	qcom,dsi-phy = <&mdss_dsi_phy0>;
-
-	clocks = <&mdss_dsi0_pll BYTECLK_MUX_0_CLK>,
-		 <&mdss_dsi0_pll PCLK_MUX_0_CLK>;
-	clock-names = "mux_byte_clk0", "mux_pixel_clk0";
-
-	pinctrl-names = "panel_active", "panel_suspend";
-	pinctrl-0 = <&sde_dsi_active &sde_te_active>;
-	pinctrl-1 = <&sde_dsi_suspend &sde_te_suspend>;
-
-	qcom,platform-reset-gpio = <&tlmm 6 0>;
-
-	vci-supply = <&s2dos05_l4>;
-	vdd3-supply = <&s2dos05_l1>;
-	vddr-supply = <&s2dos05_buck1>;
 };
