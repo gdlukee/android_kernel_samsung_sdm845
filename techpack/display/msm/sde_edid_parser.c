@@ -175,7 +175,7 @@ sde_edid_find_block(struct edid *edid, int blk_id)
 	}
 	return NULL;
 }
-
+#endif
 
 static const u8 *_sde_edid_find_block(const u8 *in_buf, u32 start_offset,
 	u8 type, u8 *len)
@@ -376,6 +376,7 @@ struct drm_connector *connector, struct sde_edid_ctrl *edid_ctrl)
 
 	SDE_EDID_DEBUG("%s -\n", __func__);
 }
+#endif
 
 static void _sde_edid_update_dc_modes(
 struct drm_connector *connector, struct sde_edid_ctrl *edid_ctrl)

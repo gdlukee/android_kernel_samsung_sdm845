@@ -41,6 +41,12 @@
 #define DP_ERR(fmt, ...)                                    \
 	pr_err("[drm:%s][msm-dp-err][%-4d]"fmt, __func__,   \
 		       current->pid, ##__VA_ARGS__)
+#else
+#define DP_WARN(fmt, ...)  pr_warn(fmt, ##__VA_ARGS__)
+#define DP_ERR(fmt, ...)   pr_err(fmt, ##__VA_ARGS__)
+#define DP_INFO(fmt, ...)  pr_info(fmt, ##__VA_ARGS__)
+#define DP_DEBUG(fmt, ...) pr_debug(fmt, ##__VA_ARGS__)
+#endif
 
 /**
  * struct dp_debug

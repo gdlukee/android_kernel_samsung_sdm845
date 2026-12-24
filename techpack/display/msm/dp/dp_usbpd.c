@@ -437,6 +437,7 @@ static void dp_usbpd_response_cb(struct usbpd_svid_handler *hdlr, u8 cmd,
 		break;
 	}
 }
+#endif
 
 static int dp_usbpd_simulate_connect(struct dp_hpd *dp_hpd, bool hpd)
 {
@@ -566,6 +567,7 @@ struct dp_hpd *dp_usbpd_get(struct device *dev, struct dp_hpd_cb *cb)
 		rc = PTR_ERR(pd);
 		goto error;
 	}
+#endif
 
 	usbpd = devm_kzalloc(dev, sizeof(*usbpd), GFP_KERNEL);
 	if (!usbpd) {

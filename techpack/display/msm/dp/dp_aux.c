@@ -929,6 +929,13 @@ struct dp_aux *dp_aux_get(struct device *dev, struct dp_catalog_aux *catalog,
 		rc = -ENODEV;
 		goto error;
 	}
+#else
+	if (!catalog || !parser) {
+		DP_ERR("invalid input\n");
+		rc = -ENODEV;
+		goto error;
+	}
+#endif
 
 	aux = devm_kzalloc(dev, sizeof(*aux), GFP_KERNEL);
 	if (!aux) {

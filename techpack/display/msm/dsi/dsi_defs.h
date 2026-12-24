@@ -624,66 +624,6 @@ enum dsi_video_traffic_mode {
 };
 
 /**
- * enum dsi_cmd_set_state - command set state
- * @DSI_CMD_SET_STATE_LP:   dsi low power mode
- * @DSI_CMD_SET_STATE_HS:   dsi high speed mode
- * @DSI_CMD_SET_STATE_MAX
- */
-enum dsi_cmd_set_state {
-	DSI_CMD_SET_STATE_LP = 0,
-	DSI_CMD_SET_STATE_HS,
-	DSI_CMD_SET_STATE_MAX
-};
-
-/**
- * enum dsi_clk_gate_type - Type of clock to be gated.
- * @PIXEL_CLK:  DSI pixel clock.
- * @BYTE_CLK:   DSI byte clock.
- * @DSI_PHY:    DSI PHY.
- * @DSI_CLK_ALL: All available DSI clocks
- * @DSI_CLK_NONE: None of the clocks should be gated
- */
-enum dsi_clk_gate_type {
-	PIXEL_CLK = 1,
-	BYTE_CLK = 2,
-	DSI_PHY = 4,
-	DSI_CLK_ALL = (PIXEL_CLK | BYTE_CLK | DSI_PHY),
-	DSI_CLK_NONE = 8,
-};
-
-/**
- * enum dsi_phy_type - DSI phy types
- * @DSI_PHY_TYPE_DPHY:
- * @DSI_PHY_TYPE_CPHY:
- */
-enum dsi_phy_type {
-	DSI_PHY_TYPE_DPHY,
-	DSI_PHY_TYPE_CPHY
-};
-
-/**
- * enum dsi_te_mode - dsi te source
- * @DSI_TE_ON_DATA_LINK:    TE read from DSI link
- * @DSI_TE_ON_EXT_PIN:      TE signal on an external GPIO
- */
-enum dsi_te_mode {
-	DSI_TE_ON_DATA_LINK = 0,
-	DSI_TE_ON_EXT_PIN,
-};
-
-/**
- * enum dsi_video_traffic_mode - video mode pixel transmission type
- * @DSI_VIDEO_TRAFFIC_SYNC_PULSES:       Non-burst mode with sync pulses.
- * @DSI_VIDEO_TRAFFIC_SYNC_START_EVENTS: Non-burst mode with sync start events.
- * @DSI_VIDEO_TRAFFIC_BURST_MODE:        Burst mode using sync start events.
- */
-enum dsi_video_traffic_mode {
-	DSI_VIDEO_TRAFFIC_SYNC_PULSES = 0,
-	DSI_VIDEO_TRAFFIC_SYNC_START_EVENTS,
-	DSI_VIDEO_TRAFFIC_BURST_MODE,
-};
-
-/**
  * struct dsi_cmd_desc - description of a dsi command
  * @msg:		dsi mipi msg packet
  * @last_command:   indicates whether the cmd is the last one to send
