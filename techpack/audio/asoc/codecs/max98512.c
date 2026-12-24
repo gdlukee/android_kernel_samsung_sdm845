@@ -182,7 +182,9 @@ enum max98512_boost {
 struct max98512_priv {
 	struct device *dev;
 	struct regmap *regmap;
+	struct regmap *sub_regmap;
 	bool rev_b;
+	bool sub_rev_b;
 	bool ready;
 
 	unsigned int mode;
@@ -196,9 +198,9 @@ struct max98512_priv {
 	int temp;
 };
 
-static unsigned int max98512_reg(struct max98512_priv *priv, unsigned int reg)
+static unsigned int max98512_reg(bool rev_b, unsigned int reg)
 {
-	if (!priv->rev_b)
+	if (!rev_b)
 		return reg;
 
 	switch (reg) {
@@ -223,13 +225,13 @@ static unsigned int max98512_reg(struct max98512_priv *priv, unsigned int reg)
 	}
 }
 
-static int max98512_write(struct max98512_priv *priv, unsigned int reg,
-			  unsigned int val)
+static int max98512_reg_write(struct max98512_priv *priv, struct regmap *map,
+			      bool rev_b, unsigned int reg, unsigned int val)
 {
 	int i, ret;
 
 	for (i = 0; i < MAX98512_I2C_TRIES; i++) {
-		ret = regmap_write(priv->regmap, max98512_reg(priv, reg), val);
+		ret = regmap_write(map, max98512_reg(rev_b, reg), val);
 		if (!ret)
 			break;
 	}
@@ -239,13 +241,14 @@ static int max98512_write(struct max98512_priv *priv, unsigned int reg,
 	return ret;
 }
 
-static int max98512_update(struct max98512_priv *priv, unsigned int reg,
-			   unsigned int mask, unsigned int val)
+static int max98512_reg_update(struct max98512_priv *priv, struct regmap *map,
+			       bool rev_b, unsigned int reg,
+			       unsigned int mask, unsigned int val)
 {
 	int i, ret;
 
 	for (i = 0; i < MAX98512_I2C_TRIES; i++) {
-		ret = regmap_update_bits(priv->regmap, max98512_reg(priv, reg),
+		ret = regmap_update_bits(map, max98512_reg(rev_b, reg),
 					 mask, val);
 		if (!ret)
 			break;
@@ -253,6 +256,29 @@ static int max98512_update(struct max98512_priv *priv, unsigned int reg,
 	if (ret)
 		dev_err(priv->dev, "update 0x%04x failed: %d\n", reg, ret);
 
+	return ret;
+}
+
+static int max98512_write(struct max98512_priv *priv, unsigned int reg,
+			  unsigned int val)
+{
+	int ret = max98512_reg_write(priv, priv->regmap, priv->rev_b, reg, val);
+
+	if (!ret && priv->sub_regmap)
+		ret = max98512_reg_write(priv, priv->sub_regmap,
+					 priv->sub_rev_b, reg, val);
+	return ret;
+}
+
+static int max98512_update(struct max98512_priv *priv, unsigned int reg,
+			   unsigned int mask, unsigned int val)
+{
+	int ret = max98512_reg_update(priv, priv->regmap, priv->rev_b,
+				      reg, mask, val);
+
+	if (!ret && priv->sub_regmap)
+		ret = max98512_reg_update(priv, priv->sub_regmap,
+					  priv->sub_rev_b, reg, mask, val);
 	return ret;
 }
 
@@ -371,45 +397,75 @@ static void max98512_disable(struct max98512_priv *priv)
 	usleep_range(15000, 16000);
 }
 
+static int max98512_enable_amp(struct max98512_priv *priv, struct regmap *map,
+			       bool rev_b, u8 rx_ch, unsigned int en,
+			       bool rcv, bool cold)
+{
+	int ret;
+
+	ret = max98512_reg_update(priv, map, rev_b, MAX98512_SPK_GAIN,
+				  MAX98512_GAIN_MASK, priv->gain);
+	ret |= max98512_reg_update(priv, map, rev_b, MAX98512_AMP_VOL_CTRL,
+				   MAX98512_VOL_MASK, max98512_active_vol(priv));
+	ret |= max98512_reg_update(priv, map, rev_b, MAX98512_MEAS_EN,
+				   MAX98512_MEAS_VI_EN,
+				   rcv ? 0 : MAX98512_MEAS_VI_EN);
+
+	ret |= max98512_reg_write(priv, map, rev_b,
+				  MAX98512_BROWNOUT_LVL2_THRESH,
+				  cold ? 0x40 : 0x30);
+	ret |= max98512_reg_write(priv, map, rev_b,
+				  MAX98512_BROWNOUT_LVL3_THRESH,
+				  cold ? 0x20 : 0x10);
+	ret |= max98512_reg_write(priv, map, rev_b,
+				  MAX98512_BOOST_BYPASS_2, priv->boost);
+
+	ret |= max98512_reg_write(priv, map, rev_b, MAX98512_PCM_RX_EN_A, rx_ch);
+	ret |= max98512_reg_write(priv, map, rev_b,
+				  MAX98512_PCM_TO_SPK_MONOMIX_A,
+				  rcv ? MAX98512_MONOMIX_A_SUM : 0);
+	ret |= max98512_reg_write(priv, map, rev_b,
+				  MAX98512_PCM_TO_SPK_MONOMIX_B,
+				  rcv ? MAX98512_MONOMIX_B_CH1 : 0);
+
+	ret |= max98512_reg_update(priv, map, rev_b, MAX98512_AMP_EN,
+				   MAX98512_AMP_EN_MASK | MAX98512_DEM_MASK,
+				   en | (rcv ? MAX98512_DEM_OFF_TRIM :
+					       MAX98512_DEM_EN));
+	if (!ret)
+		ret = max98512_reg_update(priv, map, rev_b, MAX98512_GLOBAL_SHDN,
+					  MAX98512_GLOBAL_EN, en);
+	return ret;
+}
+
 static int max98512_enable(struct max98512_priv *priv)
 {
 	bool rcv = max98512_mode_is_rcv(priv->mode);
 	bool mono = max98512_mode_is_mono(priv->mode);
 	bool cold = max98512_battery_is_cold();
-	unsigned int enable = 1;
+	unsigned int en_l = 1, en_r = 1;
+	u8 rx_l, rx_r;
 	int ret;
 
-	/* These only drive the right amplifier of the stereo boards */
 	if (priv->mode == MODE_MONO_R || priv->mode == MODE_RCV_R ||
 	    priv->mode == MODE_STEREO_R)
-		enable = 0;
+		en_l = 0;
+	if (priv->mode == MODE_MONO_L || priv->mode == MODE_RCV_L ||
+	    priv->mode == MODE_STEREO_L)
+		en_r = 0;
+
+	rx_l = (rcv || mono) ? (MAX98512_PCM_CH0_EN | MAX98512_PCM_CH1_EN) :
+		MAX98512_PCM_CH0_EN;
+	rx_r = (rcv || mono) ? (MAX98512_PCM_CH0_EN | MAX98512_PCM_CH1_EN) :
+		MAX98512_PCM_CH1_EN;
 
 	priv->gain_muted = false;
-	ret = max98512_update(priv, MAX98512_SPK_GAIN, MAX98512_GAIN_MASK,
-			      priv->gain);
-	ret |= max98512_update(priv, MAX98512_AMP_VOL_CTRL, MAX98512_VOL_MASK,
-			       max98512_active_vol(priv));
-	ret |= max98512_update(priv, MAX98512_MEAS_EN, MAX98512_MEAS_VI_EN,
-			       rcv ? 0 : MAX98512_MEAS_VI_EN);
-
-	ret |= max98512_write(priv, MAX98512_BROWNOUT_LVL2_THRESH,
-			      cold ? 0x40 : 0x30);
-	ret |= max98512_write(priv, MAX98512_BROWNOUT_LVL3_THRESH,
-			      cold ? 0x20 : 0x10);
-	ret |= max98512_write(priv, MAX98512_BOOST_BYPASS_2, priv->boost);
-
-	ret |= max98512_write(priv, MAX98512_PCM_RX_EN_A, rcv || mono ?
-			      MAX98512_PCM_CH0_EN | MAX98512_PCM_CH1_EN :
-			      MAX98512_PCM_CH0_EN);
-	ret |= max98512_write(priv, MAX98512_PCM_TO_SPK_MONOMIX_A,
-			      rcv ? MAX98512_MONOMIX_A_SUM : 0);
-	ret |= max98512_write(priv, MAX98512_PCM_TO_SPK_MONOMIX_B,
-			      rcv ? MAX98512_MONOMIX_B_CH1 : 0);
-
-	ret |= max98512_update(priv, MAX98512_AMP_EN,
-			       MAX98512_AMP_EN_MASK | MAX98512_DEM_MASK,
-			       enable | (rcv ? MAX98512_DEM_OFF_TRIM :
-					 MAX98512_DEM_EN));
+	ret = max98512_enable_amp(priv, priv->regmap, priv->rev_b,
+				  rx_l, en_l, rcv, cold);
+	if (!ret && priv->sub_regmap)
+		ret = max98512_enable_amp(priv, priv->sub_regmap,
+					  priv->sub_rev_b, rx_r, en_r,
+					  rcv, cold);
 
 	/* Without V/I sense the DSP can't protect the speaker */
 	if (ret) {
@@ -418,8 +474,7 @@ static int max98512_enable(struct max98512_priv *priv)
 		return -EIO;
 	}
 
-	return max98512_update(priv, MAX98512_GLOBAL_SHDN, MAX98512_GLOBAL_EN,
-			       enable);
+	return 0;
 }
 
 /* Indexed by the register value */
@@ -772,13 +827,15 @@ static const struct reg_sequence max98512b_init_seq[] = {
 	{ MAX98512_ENV_HOLD_RATE, 0x00 },
 };
 
-static int max98512_write_seq(struct max98512_priv *priv,
-			      const struct reg_sequence *seq, int count)
+static int max98512_write_seq(struct max98512_priv *priv, struct regmap *map,
+			      bool rev_b, const struct reg_sequence *seq,
+			      int count)
 {
 	int i, ret;
 
 	for (i = 0; i < count; i++) {
-		ret = max98512_write(priv, seq[i].reg, seq[i].def);
+		ret = max98512_reg_write(priv, map, rev_b,
+					 seq[i].reg, seq[i].def);
 		if (ret)
 			return ret;
 	}
@@ -786,62 +843,84 @@ static int max98512_write_seq(struct max98512_priv *priv,
 	return 0;
 }
 
-static int max98512_hw_init(struct max98512_priv *priv)
+static int max98512_hw_init_amp(struct max98512_priv *priv, struct regmap *map,
+				bool rev_b)
 {
 	int ret;
 
-	ret = max98512_write(priv, MAX98512_SOFT_RESET, 1);
+	ret = max98512_reg_write(priv, map, rev_b, MAX98512_SOFT_RESET, 1);
 	if (ret)
 		return ret;
 	usleep_range(1000, 2000);
 
-	ret = max98512_write_seq(priv, max98512_init_seq,
+	ret = max98512_write_seq(priv, map, rev_b, max98512_init_seq,
 				 ARRAY_SIZE(max98512_init_seq));
-	if (!ret && priv->rev_b)
-		ret = max98512_write_seq(priv, max98512b_init_seq,
+	if (!ret && rev_b)
+		ret = max98512_write_seq(priv, map, rev_b, max98512b_init_seq,
 					 ARRAY_SIZE(max98512b_init_seq));
 	if (ret)
 		return ret;
 
 	/* I2S, data from the PCM interface */
-	ret = max98512_update(priv, MAX98512_PCM_MODE_CFG,
-			      MAX98512_MODE_FORMAT_MASK |
-			      MAX98512_MODE_BCLKEDGE, 0);
+	ret = max98512_reg_update(priv, map, rev_b, MAX98512_PCM_MODE_CFG,
+				  MAX98512_MODE_FORMAT_MASK |
+				  MAX98512_MODE_BCLKEDGE, 0);
 	if (!ret)
-		ret = max98512_update(priv, MAX98512_SPK_SRC_SEL,
-				      MAX98512_SPK_SRC_MASK, 0);
+		ret = max98512_reg_update(priv, map, rev_b, MAX98512_SPK_SRC_SEL,
+					  MAX98512_SPK_SRC_MASK, 0);
 	if (!ret)
-		ret = max98512_update(priv, MAX98512_PDM_RX_CTRL,
-				      MAX98512_PDM_RX_EN, 0);
+		ret = max98512_reg_update(priv, map, rev_b, MAX98512_PDM_RX_CTRL,
+					  MAX98512_PDM_RX_EN, 0);
 	if (!ret)
-		ret = max98512_write(priv, MAX98512_BOOST_BYPASS_2,
-				     priv->boost);
+		ret = max98512_reg_write(priv, map, rev_b,
+					 MAX98512_BOOST_BYPASS_2, priv->boost);
 
 	return ret;
 }
 
-static int max98512_detect(struct max98512_priv *priv)
+static int max98512_hw_init(struct max98512_priv *priv)
+{
+	int ret = max98512_hw_init_amp(priv, priv->regmap, priv->rev_b);
+
+	if (!ret && priv->sub_regmap)
+		ret = max98512_hw_init_amp(priv, priv->sub_regmap,
+					   priv->sub_rev_b);
+	return ret;
+}
+
+static int max98512_detect_amp(struct max98512_priv *priv, struct regmap *map,
+			       bool *rev_b)
 {
 	unsigned int id;
 	int ret;
 
-	ret = regmap_read(priv->regmap, MAX98512_REV_ID, &id);
+	ret = regmap_read(map, MAX98512_REV_ID, &id);
 	if (ret)
 		return ret;
 
 	if (id < MAX98512_REV_ID_MIN) {
-		ret = regmap_read(priv->regmap, MAX98512B_REV_ID, &id);
+		ret = regmap_read(map, MAX98512B_REV_ID, &id);
 		if (ret)
 			return ret;
 		if (id < MAX98512_REV_ID_MIN)
 			return -ENODEV;
-		priv->rev_b = true;
+		*rev_b = true;
 	}
 
 	dev_info(priv->dev, "revision %s, id 0x%02x\n",
-		 priv->rev_b ? "B" : "A", id);
+		 *rev_b ? "B" : "A", id);
 
 	return 0;
+}
+
+static int max98512_detect(struct max98512_priv *priv)
+{
+	int ret = max98512_detect_amp(priv, priv->regmap, &priv->rev_b);
+
+	if (!ret && priv->sub_regmap)
+		ret = max98512_detect_amp(priv, priv->sub_regmap,
+					  &priv->sub_rev_b);
+	return ret;
 }
 
 static const struct regmap_config max98512_regmap_config = {
@@ -856,6 +935,7 @@ static int max98512_i2c_probe(struct i2c_client *i2c,
 {
 	struct device *dev = &i2c->dev;
 	struct max98512_priv *priv;
+	u32 sub_reg = 0;
 	int ret;
 
 	priv = devm_kzalloc(dev, sizeof(*priv), GFP_KERNEL);
@@ -872,6 +952,18 @@ static int max98512_i2c_probe(struct i2c_client *i2c,
 	priv->regmap = devm_regmap_init_i2c(i2c, &max98512_regmap_config);
 	if (IS_ERR(priv->regmap))
 		return PTR_ERR(priv->regmap);
+
+	if (!of_property_read_u32(dev->of_node, "maxim,sub_reg", &sub_reg) &&
+	    sub_reg) {
+		struct i2c_client *sub_i2c = i2c_new_dummy(i2c->adapter,
+							   sub_reg);
+		if (IS_ERR_OR_NULL(sub_i2c))
+			return sub_i2c ? PTR_ERR(sub_i2c) : -ENODEV;
+		priv->sub_regmap = devm_regmap_init_i2c(sub_i2c,
+							&max98512_regmap_config);
+		if (IS_ERR(priv->sub_regmap))
+			return PTR_ERR(priv->sub_regmap);
+	}
 
 	/*
 	 * Register in any case: the sound card waits for this component, a
