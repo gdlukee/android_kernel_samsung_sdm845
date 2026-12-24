@@ -243,6 +243,8 @@ source "drivers/muic/Kconfig"
 
 source "drivers/ccic/Kconfig"
 
+source "drivers/motor/Kconfig"
+
 source "drivers/battery_v2/Kconfig"
 
 source "drivers/fingerprint/Kconfig"
