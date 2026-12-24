@@ -3652,6 +3652,12 @@ void ss_noti_hal_to_flip(void)
 		conn->base.dev, &event, (u8 *)&panel_dead);
 }
 
+#ifdef CONFIG_SEC_BOOTSTAT
+extern unsigned int is_boot_recovery(void);
+#else
+static inline unsigned int is_boot_recovery(void) { return 0; }
+#endif
+
 /*
  * @param:
  *	D0: hall_ic (the hall ic status, 0: folder open. 1: folder close)
@@ -3660,7 +3666,6 @@ int samsung_display_hall_ic_status(struct notifier_block *nb,
 				unsigned long param, void *data)
 {
 	extern int lpcharge;
-	extern unsigned int is_boot_recovery(void);
 	static bool first_time = true;
 	struct samsung_display_driver_data *vdd = samsung_get_vdd();
 	struct dsi_panel *panel = GET_DSI_PANEL(vdd);
