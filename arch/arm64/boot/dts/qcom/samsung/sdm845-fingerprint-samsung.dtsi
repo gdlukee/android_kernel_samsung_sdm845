@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+#include <dt-bindings/gpio/gpio.h>
+
+/*
+ * EgisTech ET510 capacitive fingerprint sensor (SPI interface driven via
+ * userspace/TEE with platform GPIO & power control).
+ */
+
+&tlmm {
+	btp_drdy_active: btp_drdy_active {
+		mux {
+			pins = "gpio26";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio26";
+			bias-disable;
+			drive-strength = <2>;
+			input-enable;
+		};
+	};
+
+	btp_drdy_suspend: btp_drdy_suspend {
+		mux {
+			pins = "gpio26";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio26";
+			bias-pull-down;
+			drive-strength = <2>;
+			input-enable;
+		};
+	};
+};
+
+&soc {
+	fingerprint: et5xx {
+		compatible = "egis,et5xx";
+		interrupt-parent = <&tlmm>;
+		interrupts = <26 0>;
+		sleep-gpios = <&expander_gpios 20 0>;
+		ldo-gpios = <&expander_gpios 18 0>;
+		drdy-gpios = <&tlmm 26 GPIO_ACTIVE_HIGH>;
+		egis,chip-id = "ET510";
+		egis,orientation = <0>;
+		pinctrl-names = "default", "active";
+		pinctrl-0 = <&btp_drdy_suspend>;
+		pinctrl-1 = <&btp_drdy_active>;
+		status = "ok";
+	};
+};

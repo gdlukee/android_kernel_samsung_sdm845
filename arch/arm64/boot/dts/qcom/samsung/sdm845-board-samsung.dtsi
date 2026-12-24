@@ -1,0 +1,493 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+#include <dt-bindings/clock/qcom,rpmh.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+
+/*
+ * Common board peripherals for Galaxy S9, S9+, and Note 9:
+ * PCAL6524 GPIO expander, BCM4361 Wi-Fi/BT over PCIe/HS-UART, USB PHY,
+ * microSD tray, GPIO keys, hall sensors, and thermal throttling.
+ */
+
+/ {
+	aliases {
+		i2c22 = &i2c_22;
+		spi2 = &qupv3_se2_spi;
+		spi15 = &qupv3_se15_spi;
+	};
+};
+
+&firmware {
+	android {
+		/delete-node/ vbmeta;
+		/delete-node/ fstab;
+	};
+};
+
+&ufsphy_mem {
+	compatible = "qcom,ufs-phy-qmp-v3";
+
+	vdda-phy-supply = <&pm8998_l1>;
+	vdda-pll-supply = <&pm8998_l26>;
+	vdda-phy-max-microamp = <62900>;
+	vdda-pll-max-microamp = <18300>;
+
+	status = "ok";
+};
+
+&ufshc_mem {
+	vdd-hba-supply = <&ufs_phy_gdsc>;
+	vdd-hba-fixed-regulator;
+	vcc-supply = <&pm8998_l20>;
+	vcc-voltage-level = <2950000 2960000>;
+	vccq2-supply = <&pm8998_s4>;
+	vcc-max-microamp = <600000>;
+	vccq2-max-microamp = <600000>;
+
+	qcom,vddp-ref-clk-supply = <&pm8998_l2>;
+	qcom,vddp-ref-clk-max-microamp = <100>;
+
+	status = "ok";
+};
+
+&storage_cd {
+	config {
+		/delete-property/ bias-pull-up;
+		bias-disable;
+	};
+};
+
+&pm8998_gpios {
+	/delete-node/ key_home;
+	/delete-node/ key_vol_up;
+
+	bt_en_default: bt_en_default {
+		pins = "gpio3";
+		function = "normal";
+		bias-disable;
+		power-source = <0>;
+		qcom,drive-strength = <2>;
+		output-low;
+	};
+};
+
+&tlmm {
+	expander_reset_active: expander_reset_active {
+		mux {
+			pins = "gpio69";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio69";
+			drive-strength = <2>;
+			bias-disable;
+			output-high;
+		};
+	};
+
+	i2c_22_active: i2c_22_active {
+		mux {
+			pins = "gpio123", "gpio124";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio123", "gpio124";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	bcmdhd_wlan_en: bcmdhd_wlan_en {
+		mux {
+			pins = "gpio99";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio99";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+	};
+
+	bcmdhd_default: bcmdhd_default {
+		mux {
+			pins = "gpio116";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio116";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+	};
+
+	bt_wake_default: bt_wake_default {
+		mux {
+			pins = "gpio136";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio136";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+	};
+
+	bt_hostwake_default: bt_hostwake_default {
+		mux {
+			pins = "gpio108";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio108";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+	};
+
+	/delete-node/ qupv3_se6_4uart_pins;
+	qupv3_se6_4uart_pins: qupv3_se6_4uart_pins {
+		qupv3_se6_cts_active: qupv3_se6_cts_active {
+			mux {
+				pins = "gpio45";
+				function = "qup6";
+			};
+
+			config {
+				pins = "gpio45";
+				drive-strength = <2>;
+				bias-pull-up;
+			};
+		};
+
+		qupv3_se6_cts_sleep: qupv3_se6_cts_sleep {
+			mux {
+				pins = "gpio45";
+				function = "qup6";
+			};
+
+			config {
+				pins = "gpio45";
+				drive-strength = <2>;
+				bias-pull-up;
+			};
+		};
+
+		qupv3_se6_rtstx_active: qupv3_se6_rtstx_active {
+			mux {
+				pins = "gpio46", "gpio47";
+				function = "qup6";
+			};
+
+			config {
+				pins = "gpio46", "gpio47";
+				drive-strength = <2>;
+				output-high;
+				bias-pull-up;
+			};
+		};
+
+		qupv3_se6_rtstx_sleep: qupv3_se6_rtstx_sleep {
+			mux {
+				pins = "gpio46", "gpio47";
+				function = "qup6";
+			};
+
+			config {
+				pins = "gpio46", "gpio47";
+				drive-strength = <2>;
+				bias-pull-up;
+			};
+		};
+
+		qupv3_se6_rx_active: qupv3_se6_rx_active {
+			mux {
+				pins = "gpio48";
+				function = "qup6";
+			};
+
+			config {
+				pins = "gpio48";
+				drive-strength = <2>;
+				bias-pull-up;
+			};
+		};
+
+		qupv3_se6_rx_sleep: qupv3_se6_rx_sleep {
+			mux {
+				pins = "gpio48";
+				function = "qup6";
+			};
+
+			config {
+				pins = "gpio48";
+				drive-strength = <2>;
+				bias-pull-up;
+			};
+		};
+	};
+
+	sdc2_sim_det_default: sdc2_sim_det_default {
+		mux {
+			pins = "gpio112";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio112";
+			bias-disable;
+			drive-strength = <2>;
+			input-enable;
+		};
+	};
+};
+
+&qupv3_se10_i2c {
+	/delete-node/ qcom,smb1355@8;
+	/delete-node/ qcom,smb1355@c;
+};
+
+&pcie0 {
+	/* PCIe PHY configuration for SSC */
+	qcom,phy-sequence-override = <0x010 0x00 0x00
+				      0x9d8 0xcc 0x00>;
+	l1ss-ltr-max-snoop-latency = <0x10031003>;
+	l1ss-tpoweron = <0x69>;
+	qcom,ep-latency = <0>;
+	qcom,common-clk-en;
+	qcom,clk-power-manage-en;
+};
+
+&pcie1 {
+	status = "disabled";
+};
+
+/delete-node/ &slim_qca;
+
+&usb0 {
+	/delete-property/ extcon;
+	qcom,default-mode-none;
+};
+
+&qusb_phy0 {
+	vdd-supply = <&pm8998_l5>;
+	qcom,vdd-voltage-level = <0 800000 800000>;
+
+	qcom,qusb-phy-init-seq =
+		<0x23 0x210
+		 0x03 0x04
+		 0x7c 0x18c
+		 0x80 0x2c
+		 0x0a 0x184
+		 0x19 0xb4
+		 0x40 0x194
+		 0x1b 0x198
+		 0x21 0x214
+		 0x0e 0x220
+		 0x58 0x224
+		 0x75 0x240
+		 0x29 0x244
+		 0xca 0x248
+		 0x02 0x24c
+		 0x03 0x250
+		 0x00 0x23c
+		 0x22 0x210>;
+
+	qcom,qusb-phy-host-init-seq =
+		<0x23 0x210
+		 0x03 0x04
+		 0x7c 0x18c
+		 0x80 0x2c
+		 0x0a 0x184
+		 0x19 0xb4
+		 0x40 0x194
+		 0x20 0x198
+		 0x21 0x214
+		 0x0e 0x220
+		 0x58 0x224
+		 0x32 0x240
+		 0x29 0x244
+		 0xca 0x248
+		 0x02 0x24c
+		 0x03 0x250
+		 0x00 0x23c
+		 0x22 0x210>;
+
+	qcom,diff_tune_host = <0>;
+	qcom,diff_tune_device = <4>;
+};
+
+&usb_qmp_dp_phy {
+	vdd-supply = <&pm8998_l5>;
+	qcom,vdd-voltage-level = <0 800000 800000>;
+};
+
+&qupv3_se6_4uart {
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&qupv3_se6_cts_active &qupv3_se6_rtstx_active &qupv3_se6_rx_active>;
+	pinctrl-1 = <&qupv3_se6_cts_sleep &qupv3_se6_rtstx_sleep &qupv3_se6_rx_sleep>;
+	status = "okay";
+};
+
+&sdhc_2 {
+	vdd-supply = <&pm8998_l21>;
+	qcom,vdd-voltage-level = <2950000 2960000>;
+	qcom,vdd-current-level = <200 800000>;
+
+	vdd-io-supply = <&pm8998_l13>;
+	qcom,vdd-io-voltage-level = <1808000 2960000>;
+	qcom,vdd-io-current-level = <200 22000>;
+
+	pinctrl-names = "active", "sleep", "default",
+			"ds_400KHz", "ds_50MHz", "ds_100MHz", "ds_200MHz";
+	pinctrl-0 = <&sdc2_clk_on &sdc2_cmd_on &sdc2_data_on &storage_cd>;
+	pinctrl-1 = <&sdc2_clk_off &sdc2_cmd_off &sdc2_data_off &storage_cd>;
+	pinctrl-2 = <&sdc2_sim_det_default>;
+	pinctrl-3 = <&sdc2_clk_ds_400KHz
+		     &sdc2_cmd_ds_400KHz &sdc2_data_ds_400KHz>;
+	pinctrl-4 = <&sdc2_clk_ds_50MHz
+		     &sdc2_cmd_ds_50MHz &sdc2_data_ds_50MHz>;
+	pinctrl-5 = <&sdc2_clk_ds_100MHz
+		     &sdc2_cmd_ds_100MHz &sdc2_data_ds_100MHz>;
+	pinctrl-6 = <&sdc2_clk_ds_200MHz
+		     &sdc2_cmd_ds_200MHz &sdc2_data_ds_200MHz>;
+
+	cd-gpios = <&tlmm 126 GPIO_ACTIVE_LOW>;
+	sec,tflash-en-gpio = <&expander_gpios 0 0>;
+
+	status = "ok";
+};
+
+&soc {
+	i2c_22: i2c@22 {
+		cell-index = <22>;
+		compatible = "i2c-gpio";
+		sda-gpios = <&tlmm 123 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&tlmm 124 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&i2c_22_active>;
+
+		expander_gpios: pcal6524@22 {
+			compatible = "pcal6524,gpio-expander";
+			gpio-controller;
+			#gpio-cells = <2>;
+			reg = <0x22>;
+			pinctrl-names = "expander_reset_setting";
+			pinctrl-0 = <&expander_reset_active>;
+			pcal6524,gpio_start = <300>;
+			pcal6524,ngpio = <24>;
+			pcal6524,reset-gpio = <&tlmm 69 0>;
+			pcal6524,vdd-supply = <&pm8998_s4>;
+			pcal6524,support_initialize = <1>;
+			pcal6524,config = <0x7FFFFF>;
+			pcal6524,data_out = <0x000000>;
+			pcal6524,pull_reg_p0 = <0x0000>;
+			pcal6524,pull_reg_p1 = <0x0000>;
+			pcal6524,pull_reg_p2 = <0x0000>;
+		};
+	};
+
+	bcmdhd_wlan {
+		compatible = "android,bcmdhd_wlan";
+		wlan-en-gpio = <&tlmm 99 0>;
+		wlan-host-wake-gpio = <&tlmm 116 0>;
+		wlan-smmu-iova-address = <0xa0000000 0x10000000>;
+		pinctrl-names = "bcmdhd_wlan_en", "bcmdhd_default";
+		pinctrl-0 = <&bcmdhd_wlan_en>;
+		pinctrl-1 = <&bcmdhd_default>;
+		status = "ok";
+	};
+
+	bt_driver {
+		compatible = "bcm,btdriver";
+		pinctrl-names = "default";
+		pinctrl-0 = <&bt_en_default>;
+		bcm,bt-reset-gpio = <&pm8998_gpios 3 GPIO_ACTIVE_HIGH>;
+		status = "okay";
+	};
+
+	bt_bluesleep {
+		compatible = "bcm,bluesleep";
+		bcm,bt-wake-gpio = <&tlmm 136 0>;
+		bcm,bt-host-wake-gpio = <&tlmm 108 0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&bt_wake_default &bt_hostwake_default>;
+		status = "okay";
+	};
+
+	/delete-node/ gpio_keys;
+	gpio_keys {
+		compatible = "gpio-keys";
+		input-name = "gpio-keys";
+		status = "okay";
+		label = "gpio_keys";
+
+		vol_up {
+			label = "volume_up";
+			gpios = <&pm8998_gpios 6 GPIO_ACTIVE_LOW>;
+			linux,input-type = <1>;
+			linux,code = <KEY_VOLUMEUP>;
+			debounce-interval = <15>;
+			linux,can-disable;
+		};
+
+		key_wink {
+			label = "key_wink";
+			gpios = <&pm8998_gpios 19 GPIO_ACTIVE_LOW>;
+			linux,input-type = <1>;
+			linux,code = <KEY_WINK>;
+			gpio-key,wakeup;
+			debounce-interval = <15>;
+			linux,can-disable;
+		};
+	};
+
+	hall {
+		status = "okay";
+		compatible = "hall";
+		linux,input-type = <1>;
+		linux,code = <21>;
+		hall,gpio_flip_cover = <&pm8998_gpios 15 0x1>;
+		debounce-interval = <15>;
+	};
+
+	certify_hall {
+		compatible = "certify_hall";
+		linux,input-type = <1>;
+		linux,code = <27>;
+		certify_hall,gpio_certify_cover = <&pm8998_gpios 7 0x1>;
+		debounce-interval = <15>;
+	};
+
+	thermal_zones: thermal-zones {
+		lmh-dcvs-01 {
+			trips {
+				active-config {
+					temperature = <85000>;
+					hysteresis = <30000>;
+					type = "passive";
+				};
+			};
+		};
+
+		lmh-dcvs-00 {
+			trips {
+				active-config {
+					temperature = <85000>;
+					hysteresis = <30000>;
+					type = "passive";
+				};
+			};
+		};
+	};
+};

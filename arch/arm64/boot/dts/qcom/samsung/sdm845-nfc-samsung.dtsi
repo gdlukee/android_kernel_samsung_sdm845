@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+#include <dt-bindings/clock/qcom,rpmh.h>
+
+/*
+ * Samsung S3NRN82 NFC and embedded SE (eSE_p3) for CHN variants.
+ */
+
+&pm8998_gpios {
+	nfc_clk_default: nfc_clk_default {
+		pins = "gpio21";
+		function = "normal";
+		input-enable;
+		power-source = <1>;
+	};
+};
+
+&tlmm {
+	qupv3_se2_spi_sleep_out: qupv3_se2_spi_sleep_out {
+		mux {
+			pins = "gpio27", "gpio28", "gpio29", "gpio30";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio27", "gpio28", "gpio29", "gpio30";
+			drive-strength = <6>;
+			bias-pull-down;
+			output-low;
+		};
+	};
+};
+
+&apps_rsc {
+	rpmh-regulator-ldoa14 {
+		pm8998_l14: regulator-l14 {
+			regulator-name = "pm8998_l14";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1880000>;
+			qcom,init-voltage = <1800000>;
+			qcom,init-mode = <RPMH_REGULATOR_MODE_LPM>;
+		};
+	};
+};
+
+&qupv3_se2_spi {
+	status = "ok";
+	/delete-property/ pinctrl-1;
+	pinctrl-1 = <&qupv3_se2_spi_sleep_out>;
+
+	ese_spi@0 {
+		compatible = "ese_p3";
+		reg = <0>;
+		spi-max-frequency = <16000000>;
+		ese,1p8_pvdd = "pm8998_lvs2";
+		ese,ap_vendor = "qualcomm";
+	};
+};
+
+&qupv3_se10_i2c {
+	status = "ok";
+
+	sec-nfc@27 {
+		compatible = "sec-nfc";
+		reg = <0x27>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <39 0>;
+		sec-nfc,irq-gpio = <&tlmm 39 0>;
+		sec-nfc,ven-gpio = <&expander_gpios 6 0>;
+		sec-nfc,firm-gpio = <&expander_gpios 7 0>;
+		sec-nfc,clk_req-gpio = <&pm8998_gpios 21 0x00>;
+		sec-nfc,nfc_pvdd = "pm8998_l14";
+		sec-nfc,ldo_control;
+		sec-nfc,nfc_BBCLK;
+		clocks = <&clock_rpmh RPMH_LN_BB_CLK3>;
+		clock-names = "rf_clk";
+		qcom,clk-src = "BBCLK3";
+		pinctrl-names = "default";
+		pinctrl-0 = <&nfc_clk_default>;
+	};
+};

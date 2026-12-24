@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+#include "sdm845-samsung-common.dtsi"
+
+/*
+ * Shared hardware configuration for Galaxy S9 (starqltechn) and S9+ (star2qltechn).
+ */
+
+&tlmm {
+	sensor_ldo_active: sensor_ldo_active {
+		mux {
+			pins = "gpio8";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio8";
+			bias-disable;
+			drive-strength = <2>;
+			output-high;
+		};
+	};
+};
+
+&{/soc/qcom,ssc@5c00000} {
+	qcom,gpio-sensor-ldo = <&tlmm 8 0>;
+	pinctrl-names = "default", "sleep", "idle";
+	pinctrl-0 = <&sensor_ldo_active>;
+	pinctrl-1 = <&sensor_ldo_active>;
+	pinctrl-2 = <&sensor_ldo_active>;
+};
+
+&s2mpb02_l14 {
+	regulator-min-microvolt = <3300000>;
+	regulator-max-microvolt = <3300000>;
+};
+
+&s2mpb02_b2 {
+	regulator-min-microvolt = <1300000>;
+	regulator-max-microvolt = <1300000>;
+	regulator-always-on;
+};
+
+&battery {
+	battery,set_cv_vout_in_low_capacity = <9>;
+	battery,fod_data = <204 8 150 30 130 54 130 54 157 3 157 4>;
+	battery,fod_data_cv = <204 38 150 60 130 84 130 84 157 33 157 34>;
+	battery,wpc_high_temp = <380>;
+	battery,wpc_high_temp_recovery = <360>;
+	battery,wpc_store_lcd_on_high_temp = <360>;
+	battery,siop_wireless_input_limit_current = <600>;
+	/delete-property/ battery,siop_store_hv_wireless_input_limit_current;
+	/delete-property/ battery,wireless_otg_input_current;
+	/delete-property/ battery,revise_temp_value;
+};
+
+&cable_info {
+	/delete-node/ current_group_13;
+
+	current_group_6 {
+		cable_number = <10 12 15 27 33>;
+		input_current = <900>;
+	};
+
+	current_group_10 {
+		input_current = <650>;
+	};
+
+	current_group_11 {
+		input_current = <500>;
+	};
+};

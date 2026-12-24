@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+/*
+ * Reserved memory layout for Galaxy S9, S9+, and Note 9.
+ * Extends the SDM845 Samsung 4.19 memory map with the shared camera CMA pool.
+ */
+
+#include "sdm845-memory-lykanlte.dtsi"
+
+&reserved_memory {
+	camera_mem: camera_mem_region@c0000000 {
+		compatible = "shared-dma-pool";
+		recycleable;
+		reg = <0x0 0xc0000000 0x0 0x24400000>;
+	};
+};
+
+&soc {
+	qcom,memshare {
+		qcom,client_4 {
+			compatible = "qcom,memshare-peripheral";
+			memory-region = <&modem_shared_mem>;
+			qcom,peripheral-size = <0x06000000>;
+			qcom,client-id = <3>;
+			qcom,allocate-boot-time;
+			label = "modem";
+		};
+	};
+};

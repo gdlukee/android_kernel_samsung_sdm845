@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+/*
+ * WCD9340 (tavil) codec on SLIMbus and dual MAX98512 speaker amplifiers on
+ * QUAT MI2S for Galaxy S9, S9+, and Note 9.
+ */
+
+&tlmm {
+	cdc_reset_ctrl {
+		cdc_reset_active: cdc_reset_active {
+			config {
+				/delete-property/ bias-pull-down;
+				bias-disable;
+			};
+		};
+	};
+
+	spk_amp_i2c_default: spk_amp_i2c_default {
+		mux {
+			pins = "gpio62", "gpio63";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio62", "gpio63";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+};
+
+&soc {
+	/delete-node/ msm_cdc_pinctrll;
+	/delete-node/ msm_cdc_pinctrlr;
+	/delete-node/ msm_cdc_pinctrl_us_euro_sw;
+	/delete-node/ msm_cdc_pinctrl_hph_en0;
+	/delete-node/ msm_cdc_pinctrl_hph_en1;
+	/delete-node/ swr_master;
+
+	spk_amp_i2c: i2c-gpio-spk-amp {
+		compatible = "i2c-gpio";
+		sda-gpios = <&tlmm 62 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&tlmm 63 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&spk_amp_i2c_default>;
+
+		max98512: amplifier@39 {
+			compatible = "maxim,max98512";
+			#sound-dai-cells = <1>;
+			reg = <0x39>;
+			maxim,sub_reg = <0x3a>;
+			maxim,spk-gain = <0x05>;
+			maxim,spk-gain-rcv = <0x01>;
+			maxim,digital-gain-rcv = <0x34>;
+			maxim,sysclk = <12288000>;
+			maxim,vmon_slot = <1>;
+			maxim,platform_info = <1 0x1006 0x10001062 0x1FF1020B 0x0 51>;
+			maxim,boost_step = <
+				0x0F 0x0F 0x0F 0x0F
+				0x0F 0x0F 0x0F 0x0F
+				0x0F 0x0F 0x0F 0x0F
+				0x0F 0x0F 0x02 0x00>;
+			maxim,registers-of-amp =
+				<0x1F 0x00>,
+				<0x21 0xC0>,
+				<0x2D 0x14>,
+				<0x2F 0x00>;
+			maxim,mono_stereo = <1>;
+			interleave_mode = <1>;
+		};
+	};
+};
+
+&audio_apr {
+	det_zones: det_zones {
+		#list-det-cells = <2>;
+	};
+};
+
+&slim_aud {
+	/delete-node/ msm_cdc_pinctrll;
+	/delete-node/ msm_cdc_pinctrlr;
+	/delete-node/ msm_cdc_pinctrl_us_euro_sw;
+	/delete-node/ msm_cdc_pinctrl_hph_en0;
+	/delete-node/ msm_cdc_pinctrl_hph_en1;
+	/delete-node/ swr_master;
+
+	wcd934x_cdc: tavil_codec {
+		qcom,cdc-micbias2-mv = <2700>;
+		qcom,cdc-dmic-sample-rate = <2400000>;
+
+		wcd: wcd_pinctrl@5 {
+			status = "disabled";
+		};
+
+		/delete-node/ msm_cdc_pinctrll;
+		/delete-node/ msm_cdc_pinctrlr;
+		/delete-node/ msm_cdc_pinctrl_us_euro_sw;
+		/delete-node/ msm_cdc_pinctrl_hph_en0;
+		/delete-node/ msm_cdc_pinctrl_hph_en1;
+		/delete-node/ swr_master;
+	};
+};
+
+&dai_mi2s3 {
+	qcom,msm-mi2s-rx-lines = <2>;
+	qcom,msm-mi2s-tx-lines = <1>;
+};
+
+&snd_934x {
+	/delete-property/ qcom,wcn-btfm;
+	/delete-property/ qcom,hph-en0-gpio;
+	/delete-property/ qcom,hph-en1-gpio;
+	/delete-property/ qcom,usbc-analog-en1-gpio;
+	/delete-property/ qcom,usbc-analog-en2-gpio;
+	/delete-property/ qcom,wsa-max-devs;
+	/delete-property/ qcom,wsa-devs;
+	/delete-property/ qcom,wsa-aux-dev-prefix;
+
+	qcom,audio-routing =
+		"RX_BIAS", "MCLK",
+		"AMIC2", "MIC BIAS2",
+		"MIC BIAS2", "Headset Mic",
+		"DMIC0", "MIC BIAS1",
+		"MIC BIAS1", "Digital Mic0",
+		"DMIC1", "MIC BIAS1",
+		"MIC BIAS1", "Digital Mic1",
+		"DMIC2", "MIC BIAS3",
+		"MIC BIAS3", "Digital Mic2",
+		"DMIC3", "MIC BIAS3",
+		"MIC BIAS3", "Digital Mic3",
+		"DMIC4", "MIC BIAS4",
+		"MIC BIAS4", "Digital Mic4",
+		"DMIC5", "MIC BIAS4",
+		"MIC BIAS4", "Digital Mic5";
+
+	qcom,det_debounce_time_ms = <50>;
+	qcom,msm-mbhc-hs-mic-max-threshold-mv = <9999>;
+	qcom,msm-mbhc-hs-mic-min-threshold-mv = <640>;
+
+	pinctrl-names = "quat_mi2s_disable", "quat_mi2s_enable";
+	pinctrl-0 = <&quat_mi2s_sleep &quat_mi2s_sd0_sleep &quat_mi2s_sd1_sleep>;
+	pinctrl-1 = <&quat_mi2s_active &quat_mi2s_sd0_active
+		     &quat_mi2s_sd1_active>;
+
+	mbhc-button-thres = <&det_zones 13 63>,
+		 <&det_zones 88 138>,
+		 <&det_zones 138 138>,
+		 <&det_zones 225 225>,
+		 <&det_zones 450 450>,
+		 <&det_zones 620 620>,
+		 <&det_zones 620 620>,
+		 <&det_zones 620 620>;
+};

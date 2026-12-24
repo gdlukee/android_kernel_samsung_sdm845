@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+#include "sdm845-star-common.dtsi"
+#include "panels/dsi_panel_S6E3HA8_AMB577PX01_wqhd_octa_cmd.dtsi"
+
+/*
+ * Device configuration for Samsung Galaxy S9 (starqltechn, SM-G9600).
+ */
+
+&camera_mem {
+	reg = <0x0 0xc0000000 0x0 0x14000000>;
+};
+
+&ss_dsi_panel_S6E3HA8_AMB577PX01_WQHD {
+	qcom,display-topology = <1 1 1>, <2 2 1>;
+	qcom,default-topology-index = <1>;
+
+	qcom,platform-reset-gpio = <&tlmm 6 0>;
+	qcom,platform-te-gpio = <&tlmm 10 0>;
+	/delete-property/ qcom,panel-mode-gpio;
+
+	samsung,esd-irq-gpio1 = <&pm8998_gpios 5 0>;
+	samsung,delayed-display-on = <1>;
+
+	samsung,lpm-power-control;
+	samsung,lpm-power-control-supply-name = "vddr";
+	samsung,lpm-power-control-supply-min-voltage = <1500000>;
+	samsung,lpm-power-control-supply-max-voltage = <1500000>;
+	samsung,lpm-power-control-elvss-name = "s2dos05-elvss";
+	samsung,lpm-power-control-elvss-lpm-voltage = <2000>;
+	samsung,lpm-power-control-elvss-normal-voltage = <8000>;
+
+	qcom,panel-supply-entries {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		qcom,panel-supply-entry@0 {
+			reg = <0>;
+			qcom,supply-name = "vdd3";
+			qcom,supply-min-voltage = <1800000>;
+			qcom,supply-max-voltage = <1800000>;
+			qcom,supply-enable-load = <100000>;
+			qcom,supply-disable-load = <100>;
+			qcom,supply-pre-on-sleep = <0>;
+			qcom,supply-post-on-sleep = <0>;
+		};
+
+		qcom,panel-supply-entry@1 {
+			reg = <1>;
+			qcom,supply-name = "vddr";
+			qcom,supply-min-voltage = <1600000>;
+			qcom,supply-max-voltage = <1600000>;
+			qcom,supply-enable-load = <100000>;
+			qcom,supply-disable-load = <100>;
+			qcom,supply-pre-on-sleep = <0>;
+			qcom,supply-post-on-sleep = <0>;
+		};
+
+		qcom,panel-supply-entry@2 {
+			reg = <2>;
+			qcom,supply-name = "vci";
+			qcom,supply-min-voltage = <3000000>;
+			qcom,supply-max-voltage = <3000000>;
+			qcom,supply-enable-load = <100000>;
+			qcom,supply-disable-load = <100>;
+			qcom,supply-pre-on-sleep = <0>;
+			qcom,supply-post-on-sleep = <0>;
+		};
+	};
+};
+
+&sde_dsi {
+	qcom,dsi-default-panel = <&ss_dsi_panel_S6E3HA8_AMB577PX01_WQHD>;
+};
+
+&cam_flash_tele {
+	status = "disabled";
+};
+
+&eeprom0 {
+	cam_vio-supply = <&s2mpb02_l10>;
+};
+
+&actuator2 {
+	status = "disabled";
+};
+
+&cam_sensor_tele {
+	status = "disabled";
+};
+
+&tsp {
+	sec,tclm_level = <2>;
+	sec,afe_base = <0x09>;
+	sec,project_name = "Star1", "G960";
+	sec,firmware_name = "tsp_sec/y761_star1.fw",
+			    "tsp_sec/y761_star1.fw";
+};
+
+&samsung_vibrator {
+	samsung,strength_od = <70>;
+	samsung,strength_default = <50>;
+};
+
+&mfc_charger {
+	battery,fod_wpc_data = <150 53 142 43 150 27 150 27 165 240 156 19>;
+	battery,fod_pma_data = <150 53 142 43 150 27 150 27 165 240 156 19>;
+	battery,fod_a4wp_data = <150 53 142 43 150 27 150 27 165 240 156 19>;
+	battery,fod_wpc_data_cv = <150 83 142 73 150 57 150 57 165 255 156 49>;
+	battery,fod_pma_data_cv = <150 83 142 73 150 57 150 57 165 255 156 49>;
+	battery,fod_a4wp_data_cv = <150 83 142 73 150 57 150 57 165 255 156 49>;
+	battery,fod_hero_5v_data = <150 (-27) 142 (-37) 150 (-53) 150 (-53) 165 160 156 (-61)>;
+};
+
+&battery {
+	battery,temp_table_adc = <1050 1400 1629 1894 2213
+					2600 2999 3571 4039 4729
+					5460 6243 7221 8052 8729
+					9992 10791 11835 12615 13169
+					13838 14372 14857>;
+	battery,usb_temp_table_adc = <1175 1397 1617 1878 2197
+					2582 2979 3541 4063 4698
+					5420 6226 7158 8046 8757
+					9962 10783 11673 12486 13195
+					13855 14400 14885>;
+	battery,chg_temp_table_adc = <1160 1317 1548 1814 2132
+					2490 2913 3472 4008 4629
+					5354 6134 7086 7911 8591
+					9731 10478 11257 11932 12526
+					13124 13760 13270>;
+	battery,wpc_temp_table_adc = <1050 1400 1629 1894 2213
+					2600 2999 3571 4039 4729
+					5460 6243 7221 8052 8729
+					9992 10791 11835 12615 13169
+					13838 14372 14857>;
+	battery,chg_high_temp = <460>;
+	battery,chg_high_temp_recovery = <440>;
+	battery,chg_charging_limit_current = <1250>;
+	battery,swelling_low_temp_current = <700>;
+	battery,swelling_low_temp_topoff = <150>;
+	battery,swelling_high_temp_current = <1050>;
+	battery,swelling_high_temp_topoff = <150>;
+	battery,swelling_wc_high_temp_current = <700>;
+	battery,swelling_wc_low_temp_current = <700>;
+	battery,ttf_hv_charge_current = <2150>;
+	battery,ttf_hv_wireless_charge_current = <1175>;
+	battery,ttf_wireless_charge_current = <970>;
+	battery,max_charging_current = <2150>;
+	battery,standard_curr = <2150>;
+	battery,battery_full_capacity = <3000>;
+};
+
+&max77705_fuelgauge {
+	fuelgauge,qrtable20 = <0x0A0C>;
+	fuelgauge,qrtable30 = <0x0889>;
+	fuelgauge,capacity = <0x0B1D>;
+	fuelgauge,ttf_capacity = <2700>;
+};
+
+&cable_info {
+	full_check_current_1st = <300>;
+	full_check_current_2nd = <150>;
+
+	current_group_4 {
+		charging_current = <2150>;
+	};
+
+	current_group_5 {
+		charging_current = <2150>;
+	};
+
+	current_group_6 {
+		charging_current = <1200>;
+	};
+
+	current_group_7 {
+		charging_current = <1200>;
+	};
+
+	current_group_10 {
+		charging_current = <1200>;
+	};
+
+	current_group_11 {
+		charging_current = <1200>;
+	};
+};
