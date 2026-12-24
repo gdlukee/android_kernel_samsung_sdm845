@@ -19,9 +19,13 @@
 #include "dsi_clk.h"
 #include "dsi_pwr.h"
 #include "sde_dbg.h"
-#include "dsi_parser.h"
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+#include "ss_dsi_panel_common.h"
+#else
 #include "dsi_display_flip.h"
 #include "dsi_mdnie.h"
+#endif
+#include "dsi_parser.h"
 
 #define to_dsi_display(x) container_of(x, struct dsi_display, host)
 #define INT_BASE_10 10
@@ -35,12 +39,21 @@
 #define DSI_CLOCK_BITRATE_RADIX 10
 #define MAX_TE_SOURCE_ID  2
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+char dsi_display_primary[MAX_CMDLINE_PARAM_LEN];
+char dsi_display_secondary[MAX_CMDLINE_PARAM_LEN];
+struct dsi_display_boot_param boot_displays[MAX_DSI_ACTIVE_DISPLAY] = {
+	{.boot_param = dsi_display_primary},
+	{.boot_param = dsi_display_secondary},
+};
+#else
 static char dsi_display_primary[MAX_CMDLINE_PARAM_LEN];
 static char dsi_display_secondary[MAX_CMDLINE_PARAM_LEN];
 static struct dsi_display_boot_param boot_displays[MAX_DSI_ACTIVE_DISPLAY] = {
 	{.boot_param = dsi_display_primary},
 	{.boot_param = dsi_display_secondary},
 };
+#endif
 
 static const struct of_device_id dsi_display_dt_match[] = {
 	{.compatible = "qcom,dsi-display"},
@@ -200,11 +213,33 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 	u32 bl_scale, bl_scale_sv;
 	u64 bl_temp;
 	int rc = 0;
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	struct samsung_display_driver_data *vdd;
+	void *panel_private;
+#endif
 
 	if (dsi_display == NULL || dsi_display->panel == NULL)
 		return -EINVAL;
 
 	panel = dsi_display->panel;
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	vdd = panel->panel_private;
+
+	if (vdd->dtsi_data.flash_gamma_support &&
+			!vdd->panel_br_info.flash_data.init_done) {
+		vdd->bl_level = bl_lvl;
+		LCD_ERR("flash_gamme not ready, save level(%d) \n", bl_lvl);
+		return rc;
+	}
+
+	/* Folder model, panel->panel_private maybe changed when backlight thread is running.
+	* it may cause DEBUG_LOCKS_WARN_ON(!lock->owner) and deadlock.
+	* DON'T use panel->panel_private dirrectly, to avoid unblance mutex lock.
+	*/
+	panel_private = panel->panel_private;
+	ss_set_exclusive_tx_lock_from_qct(panel_private, true);
+#endif
 
 	mutex_lock(&panel->panel_lock);
 	if (!dsi_panel_initialized(panel)) {
@@ -245,6 +280,10 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 
 error:
 	mutex_unlock(&panel->panel_lock);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_set_exclusive_tx_lock_from_qct(panel_private, false);
+#endif
+
 	return rc;
 }
 
@@ -340,6 +379,9 @@ static void dsi_display_aspace_cb_locked(void *cb_data, bool is_detach)
 	struct dsi_display *display;
 	struct dsi_display_ctrl *display_ctrl;
 	int rc, cnt;
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	struct samsung_display_driver_data *vdd;
+#endif
 
 	if (!cb_data) {
 		DSI_ERR("aspace cb called with invalid cb_data\n");
@@ -352,6 +394,10 @@ static void dsi_display_aspace_cb_locked(void *cb_data, bool is_detach)
 	 * while detaching the non-secure context banks
 	 */
 	dsi_panel_acquire_panel_lock(display->panel);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	vdd = display->panel->panel_private;
+	mutex_lock(&vdd->cmd_lock);
+#endif
 
 	if (is_detach) {
 		/* invalidate the stored iova */
@@ -387,6 +433,9 @@ static void dsi_display_aspace_cb_locked(void *cb_data, bool is_detach)
 	}
 
 end:
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	mutex_unlock(&vdd->cmd_lock);
+#endif
 	/* release panel_lock */
 	dsi_panel_release_panel_lock(display->panel);
 }
@@ -450,6 +499,21 @@ static void dsi_display_register_te_irq(struct dsi_display *display)
 		goto error;
 	}
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	/* ss_check_inval_te_period_init() registers already TE gpio irq
+	 * to monitor invalid TE period.
+	 * case 1) status_mode = ESD_MODE_PANEL_TE:
+	 *         register TE irq for ESD check and no TE period monitor
+	 * case 2) status_mode != ESD_MODE_PANEL_TE:
+	 *         no TE irq for ESD check and allow to monitor TE period
+	 */
+	if (display->panel->esd_config.status_mode != ESD_MODE_PANEL_TE) {
+		pr_info("%s: status_mode=%d, not ESD_MODE_PANEL_TE, skip!\n",
+				__func__, display->panel->esd_config.status_mode);
+		return;
+	}
+#endif
+
 	init_completion(&display->esd_te_gate);
 	te_irq = gpio_to_irq(display->disp_te_gpio);
 
@@ -493,7 +557,11 @@ static int dsi_host_alloc_cmd_tx_buffer(struct dsi_display *display)
 		goto error;
 	}
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	display->cmd_buffer_size = SZ_1M;
+#else
 	display->cmd_buffer_size = SZ_4K;
+#endif
 
 	display->aspace = msm_gem_smmu_address_space_get(
 			display->drm_dev, MSM_SMMU_DOMAIN_UNSECURE);
@@ -839,6 +907,11 @@ int dsi_display_check_status(struct drm_connector *connector, void *display,
 		rc = dsi_display_status_bta_request(dsi_display);
 	} else if (status_mode == ESD_MODE_PANEL_TE) {
 		rc = dsi_display_status_check_te(dsi_display);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	} else if (status_mode == ESD_MODE_PANEL_IRQ) {
+		/* In SS ESD_MODE_PANEL_IRQ mode, always report panel_dead. */
+		rc = 0;
+#endif
 	} else {
 		DSI_WARN("Unsupported check status mode: %d\n", status_mode);
 		panel->esd_config.esd_enabled = false;
@@ -2883,6 +2956,9 @@ static ssize_t dsi_host_transfer(struct mipi_dsi_host *host,
 	struct dsi_display *display;
 	int rc = 0, ret = 0;
 	bool is_read;
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	struct samsung_display_driver_data *vdd;
+#endif
 
 	if (!host || !msg) {
 		DSI_ERR("Invalid params\n");
@@ -2945,6 +3021,23 @@ static ssize_t dsi_host_transfer(struct mipi_dsi_host *host,
 				msg->flags & MIPI_DSI_MSG_ASYNC_OVERRIDE)
 			cmd_flags |= DSI_CTRL_CMD_ASYNC_WAIT;
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+		vdd = display->panel->panel_private;
+		if (msg->rx_len && msg->rx_buf)
+			cmd_flags |= DSI_CTRL_CMD_READ;
+
+		rc = dsi_ctrl_cmd_transfer(display->ctrl[ctrl_idx].ctrl, msg,
+				&cmd_flags);
+		if (((cmd_flags & DSI_CTRL_CMD_READ) && rc <= 0) ||
+				(!(cmd_flags & DSI_CTRL_CMD_READ) && rc)) {
+			pr_err("[%s] cmd transfer failed, rc=%d, flags=%x cmd = %x\n",
+			       ss_get_cmd_name(vdd->cmd_type), rc, cmd_flags,
+			       ((const u8 *)msg->tx_buf)[0]);
+			SDE_DBG_DUMP("sde", "dsi0_ctrl", "dsi0_phy", "dsi1_ctrl",
+				"dsi1_phy", "vbif", "dbg_bus", "vbif_dbg_bus", "panic");
+			goto error_disable_cmd_engine;
+		}
+#else
 		if (is_read)
 			cmd_flags |= DSI_CTRL_CMD_READ;
 
@@ -2958,6 +3051,7 @@ static ssize_t dsi_host_transfer(struct mipi_dsi_host *host,
 			       display->name, rc);
 			goto error_disable_cmd_engine;
 		}
+#endif
 	}
 
 error_disable_cmd_engine:
@@ -5221,6 +5315,7 @@ static int dsi_display_bind(struct device *dev,
 	/* register te irq handler */
 	dsi_display_register_te_irq(display);
 
+#if !defined(CONFIG_DISPLAY_SAMSUNG)
 	rc = dsi_display_flip_init(display);
 	if (rc) {
 		DSI_ERR("[%s] failed to set up panel switching, rc=%d\n",
@@ -5236,6 +5331,7 @@ static int dsi_display_bind(struct device *dev,
 			rc = 0;
 		}
 	}
+#endif
 
 	goto error;
 
@@ -5282,9 +5378,11 @@ static void dsi_display_unbind(struct device *dev,
 		return;
 	}
 
+#if !defined(CONFIG_DISPLAY_SAMSUNG)
 	dsi_display_flip_deinit(display);
 	if (display->panel->mdnie)
 		dsi_mdnie_unregister(display->panel->mdnie);
+#endif
 
 	mutex_lock(&display->display_lock);
 
@@ -6856,6 +6954,10 @@ error:
 static int dsi_display_pre_switch(struct dsi_display *display)
 {
 	int rc = 0;
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	pr_info("DMS : update dsi ctrl for new mode\n");
+#endif
+
 
 	rc = dsi_display_clk_ctrl(display->dsi_clk_handle,
 			DSI_CORE_CLK, DSI_CLK_ON);
@@ -6964,6 +7066,9 @@ static void dsi_display_handle_fifo_overflow(struct work_struct *work)
 		return;
 	}
 
+	if (of_node_name_eq(display->panel_node, "ss_dsi_panel_NT36523_PPA957DB1_WQXGA"))
+		SDE_DBG_DUMP("all", "dbg_bus", "vbif_dbg_bus");
+
 	mutex_lock(&display->display_lock);
 
 	if (!_dsi_display_validate_host_state(display)) {
@@ -7040,6 +7145,9 @@ static void dsi_display_handle_lp_rx_timeout(struct work_struct *work)
 		DSI_DEBUG("Invalid recovery use case\n");
 		return;
 	}
+
+	if (of_node_name_eq(display->panel_node, "ss_dsi_panel_NT36523_PPA957DB1_WQXGA"))
+		SDE_DBG_DUMP("all", "dbg_bus", "vbif_dbg_bus");
 
 	mutex_lock(&display->display_lock);
 
@@ -7497,6 +7605,9 @@ int dsi_display_pre_kickoff(struct drm_connector *connector,
 {
 	int rc = 0;
 	int i;
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	struct samsung_display_driver_data *vdd;
+#endif
 
 	/* check and setup MISR */
 	if (display->misr_enable)
@@ -7504,9 +7615,17 @@ int dsi_display_pre_kickoff(struct drm_connector *connector,
 
 	rc = dsi_display_set_roi(display, params->rois);
 
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	/* SAMSUNG_FINGERPRINT */
+	vdd = display->panel->panel_private;
+	if (vdd->finger_mask_updated)
+		ss_send_hbm_fingermask_image_tx(vdd, vdd->finger_mask);
+#endif
 	/* dynamic DSI clock setting */
 	if (atomic_read(&display->clkrate_change_pending)) {
 		mutex_lock(&display->display_lock);
+		/* add gct lock to avoid lockup issue in GCT + sending FFC case (P190725-01003) */
 		/*
 		 * acquire panel_lock to make sure no commands are in progress
 		 */
@@ -7635,8 +7754,24 @@ int dsi_display_enable(struct dsi_display *display)
 			return -EINVAL;
 		}
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+		/* Initialize samsung display driver in continuous splash mode,
+		 * like smart dimming, mdnie, and etc.
+		 */
+		mutex_lock(&display->display_lock);
+		dsi_panel_enable(display->panel);
+		mode = display->panel->cur_mode;
+		if (mode->priv_info->dsc_enabled) {
+			ss_set_exclusive_tx_lock_from_qct(display->panel->panel_private, true);
+			mode->priv_info->dsc.pic_width *= display->ctrl_count;
+			dsi_panel_update_pps(display->panel);
+			ss_set_exclusive_tx_lock_from_qct(display->panel->panel_private, false);
+		}
+		mutex_unlock(&display->display_lock);
+#else
 		display->panel->panel_initialized = true;
 		DSI_DEBUG("cont splash enabled, display enable not required\n");
+#endif
 		return 0;
 	}
 
@@ -7665,7 +7800,13 @@ int dsi_display_enable(struct dsi_display *display)
 	if ((mode->priv_info->dsc_enabled) &&
 			!(mode->dsi_mode_flags & DSI_MODE_FLAG_DMS_FPS)) {
 		mode->priv_info->dsc.pic_width *= display->ctrl_count;
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+		ss_set_exclusive_tx_lock_from_qct(display->panel->panel_private, true);
+#endif
 		rc = dsi_panel_update_pps(display->panel);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+		ss_set_exclusive_tx_lock_from_qct(display->panel->panel_private, false);
+#endif
 		if (rc) {
 			DSI_ERR("[%s] panel pps cmd update failed, rc=%d\n",
 				display->name, rc);

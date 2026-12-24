@@ -19,6 +19,9 @@
 
 #include "sde_dbg.h"
 #include "sde/sde_hw_catalog.h"
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+#include "ss_dsi_panel_common.h"
+#endif
 
 #define SDE_DBG_BASE_MAX		10
 
@@ -71,11 +74,24 @@
 #define DBG_CTRL_PANIC_UNDERRUN	BIT(1)
 #define DBG_CTRL_RESET_HW_PANIC	BIT(2)
 #define DBG_CTRL_MAX			BIT(3)
+#ifdef CONFIG_DISPLAY_SAMSUNG
+/**
+ * To print in kernel log
+ */
+#undef DEFAULT_REGDUMP
+#undef DEFAULT_DBGBUS_SDE
+#undef DEFAULT_DBGBUS_VBIFRT
+
+#define DEFAULT_REGDUMP		SDE_DBG_DUMP_IN_LOG
+#define DEFAULT_DBGBUS_SDE	SDE_DBG_DUMP_IN_LOG
+#define DEFAULT_DBGBUS_VBIFRT	SDE_DBG_DUMP_IN_LOG
+#endif
 
 #define DUMP_BUF_SIZE			(4096 * 512)
 #define DUMP_CLMN_COUNT			4
 #define DUMP_LINE_SIZE			256
 #define DUMP_MAX_LINES_PER_BLK		512
+
 
 /**
  * struct sde_dbg_reg_offset - tracking for start and end of region
@@ -4591,6 +4607,11 @@ static void _sde_dump_array(struct sde_dbg_reg_base *blk_arr[],
 		dsi_ctrl_debug_dump(sde_dbg_base.dbgbus_dsi.entries,
 				    sde_dbg_base.dbgbus_dsi.size);
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	if (do_panic && sde_dbg_base.panic_on_err)
+		ss_store_xlog_panic_dbg();
+#endif
+
 	if (do_panic && sde_dbg_base.panic_on_err)
 		panic(name);
 
@@ -5642,7 +5663,11 @@ int sde_dbg_debugfs_register(struct device *dev)
 
 	debugfs_create_file("dbg_ctrl", 0600, debugfs_root, NULL,
 			&sde_dbg_ctrl_fops);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	debugfs_create_file("dump", 0644, debugfs_root, NULL,
+#else
 	debugfs_create_file("dump", 0600, debugfs_root, NULL,
+#endif
 			&sde_evtlog_fops);
 	debugfs_create_u32("enable", 0600, debugfs_root,
 			&(sde_dbg_base.evtlog->enable));

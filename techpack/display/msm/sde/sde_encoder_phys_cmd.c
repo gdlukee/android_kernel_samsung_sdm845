@@ -10,6 +10,10 @@
 #include "sde_formats.h"
 #include "sde_trace.h"
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+#include "ss_dsi_panel_common.h"
+#endif
+
 #define SDE_DEBUG_CMDENC(e, fmt, ...) SDE_DEBUG("enc%d intf%d " fmt, \
 		(e) && (e)->base.parent ? \
 		(e)->base.parent->base.id : -1, \
@@ -24,6 +28,16 @@
 	container_of(x, struct sde_encoder_phys_cmd, base)
 
 #define PP_TIMEOUT_MAX_TRIALS	4
+
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+/*
+ * Incase of AOD, 1frame takes 33ms(30FPS)
+ * So we need to wait more time than normal case
+ */
+#undef CTL_START_TIMEOUT_MS
+#define CTL_START_TIMEOUT_MS   100
+#endif
 
 /*
  * Tearcheck sync start and continue thresholds are empirically found
@@ -514,6 +528,10 @@ static int _sde_encoder_phys_cmd_handle_ppdone_timeout(
 			pending_kickoff_cnt,
 			frame_event);
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	SS_XLOG(cmd_enc->pp_timeout_report_cnt);
+#endif
+
 	/* check if panel is still sending TE signal or not */
 	if (sde_connector_esd_status(phys_enc->connector))
 		goto exit;
@@ -529,6 +547,11 @@ static int _sde_encoder_phys_cmd_handle_ppdone_timeout(
 		SDE_EVT32(DRMID(phys_enc->parent), SDE_EVTLOG_FATAL);
 		mutex_lock(phys_enc->vblank_ctl_lock);
 		sde_encoder_helper_unregister_irq(phys_enc, INTR_IDX_RDPTR);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+		phys_enc->sde_kms->base.funcs->ss_callback(phys_enc->parent->dev,
+			SS_EVENT_CHECK_TE, (void *)phys_enc);
+		inc_dpui_u32_field(DPUI_KEY_QCT_PPTO, 1);
+#endif
 		if (sde_kms_is_secure_session_inprogress(phys_enc->sde_kms))
 			SDE_DBG_DUMP("secure", "all", "dbg_bus");
 		else
@@ -547,7 +570,13 @@ static int _sde_encoder_phys_cmd_handle_ppdone_timeout(
 		sde_connector_event_notify(conn, DRM_EVENT_SDE_HW_RECOVERY,
 				sizeof(uint8_t), event);
 	} else if (cmd_enc->pp_timeout_report_cnt) {
+#if defined(CONFIG_DISPLAY_SAMSUNG) && defined(CONFIG_SAMSUNG_PRODUCT_SHIP)
+		/* Samsung panel recovery instead of panic */
+		phys_enc->sde_kms->base.funcs->ss_callback(phys_enc->parent->dev,
+				SS_EVENT_PANEL_RECOVERY, NULL);
+#else
 		SDE_DBG_DUMP("dsi_dbg_bus", "panic");
+#endif
 	}
 
 	/* request a ctl reset before the next kickoff */

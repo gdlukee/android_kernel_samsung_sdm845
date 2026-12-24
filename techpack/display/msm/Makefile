@@ -3,6 +3,8 @@ ccflags-y := -I$(srctree)/include/drm -I$(srctree)/techpack/display/msm -I$(srct
 ccflags-y += -I$(srctree)/techpack/display/msm/sde
 ccflags-y += -I$(srctree)/techpack/display/rotator
 
+ccflags-$(CONFIG_DISPLAY_SAMSUNG) += -I$(srctree)/techpack/display/msm/samsung
+
 msm_drm-$(CONFIG_DRM_MSM_DP) += dp/dp_usbpd.o \
 	dp/dp_parser.o \
 	dp/dp_power.o \
@@ -98,9 +100,6 @@ msm_drm-$(CONFIG_DRM_MSM_DSI) += dsi/dsi_phy.o \
 	dsi/dsi_drm.o \
 	dsi/dsi_display.o \
 	dsi/dsi_panel.o \
-	dsi/dsi_panel_s6e3fa5.o \
-	dsi/dsi_mdnie.o \
-	dsi/dsi_display_flip.o \
 	dsi/dsi_clk_manager.o \
 	dsi/dsi_display_test.o \
 
@@ -120,4 +119,14 @@ msm_drm-$(CONFIG_DRM_MSM) += \
 
 obj-$(CONFIG_DRM_MSM)	+= msm_drm.o
 
+ifneq ($(CONFIG_DISPLAY_SAMSUNG),y)
+msm_drm-$(CONFIG_DRM_MSM_DSI) += dsi/dsi_panel_s6e3fa5.o \
+	dsi/dsi_mdnie.o \
+	dsi/dsi_display_flip.o
+endif
+
 obj-$(CONFIG_DRM_FBDEV_EMULATION) += msm_fbdev.o
+
+ifeq ($(CONFIG_DISPLAY_SAMSUNG),y)
+obj-y += samsung/
+endif

@@ -30,6 +30,10 @@
 #include "msm_mmu.h"
 #include "sde_dbg.h"
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+#include "ss_dsi_panel_common.h"
+#endif
+
 struct msm_smmu_client {
 	struct device *dev;
 	struct iommu_domain *domain;
@@ -251,6 +255,11 @@ static int msm_smmu_map_dma_buf(struct msm_mmu *mmu, struct sg_table *sgt,
 				dir, attrs, client->secure);
 	}
 
+#if defined(CONFIG_DISPLAY_SAMSUNG) && defined(CONFIG_SEC_DEBUG)
+	if (sec_debug_is_enabled() && sgt && sgt->sgl)
+		ss_smmu_debug_map(SMMU_RT_DISPLAY_DEBUG, 0, NULL, sgt);
+#endif
+
 	return 0;
 }
 
@@ -273,6 +282,11 @@ static void msm_smmu_unmap_dma_buf(struct msm_mmu *mmu, struct sg_table *sgt,
 		SDE_EVT32(sgt->sgl->dma_address, sgt->sgl->dma_length,
 				dir, client->secure);
 	}
+
+#if defined(CONFIG_DISPLAY_SAMSUNG) && defined(CONFIG_SEC_DEBUG)
+	if (sec_debug_is_enabled() && sgt && sgt->sgl)
+		ss_smmu_debug_unmap(SMMU_RT_DISPLAY_DEBUG, sgt);
+#endif
 
 	if (!(flags & MSM_BO_EXTBUF))
 		dma_unmap_sg(client->dev, sgt->sgl, sgt->nents, dir);

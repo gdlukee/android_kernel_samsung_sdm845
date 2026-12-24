@@ -41,6 +41,12 @@
 #include "sde_hw_top.h"
 #include "sde_hw_qdss.h"
 
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+#include <linux/interrupt.h>
+#include "ss_dsi_panel_common.h"
+#endif
+
 #define SDE_DEBUG_ENC(e, fmt, ...) SDE_DEBUG("enc%d " fmt,\
 		(e) ? (e)->base.base.id : -1, ##__VA_ARGS__)
 
@@ -645,6 +651,24 @@ int sde_encoder_helper_register_irq(struct sde_encoder_phys *phys_enc,
 	SDE_DEBUG_PHYS(phys_enc, "registered irq %s idx: %d\n",
 			irq->name, irq->irq_idx);
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+#define IRQS_PENDING	0x00000200
+#define istate core_internal_state__do_not_mess_with_it
+		if (intr_idx == INTR_IDX_RDPTR) {
+			struct samsung_display_driver_data *vdd = samsung_get_vdd();
+			struct irq_desc *desc;
+
+			if (vdd->te_check.te_irq > 0) {
+				vdd->te_check.te_cnt = 0;
+				desc = irq_to_desc(vdd->te_check.te_irq);
+				if (desc->istate & IRQS_PENDING) {
+					desc->istate &= ~IRQS_PENDING;
+				}
+				enable_irq(vdd->te_check.te_irq);
+			}
+		}
+#endif
+
 	return ret;
 }
 
@@ -686,6 +710,14 @@ int sde_encoder_helper_unregister_irq(struct sde_encoder_phys *phys_enc,
 	SDE_DEBUG_PHYS(phys_enc, "unregistered %d\n", irq->irq_idx);
 
 	irq->irq_idx = -EINVAL;
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+		if (intr_idx == INTR_IDX_RDPTR) {
+			struct samsung_display_driver_data *vdd = samsung_get_vdd();
+			disable_irq(vdd->te_check.te_irq);
+			vdd->te_check.te_cnt = 0;
+		}
+#endif
 
 	return 0;
 }

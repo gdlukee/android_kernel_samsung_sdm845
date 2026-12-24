@@ -163,6 +163,9 @@ enum esd_check_status_mode {
 	ESD_MODE_PANEL_TE,
 	ESD_MODE_SW_SIM_SUCCESS,
 	ESD_MODE_SW_SIM_FAILURE,
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ESD_MODE_PANEL_IRQ,
+#endif
 	ESD_MODE_MAX
 };
 
@@ -229,6 +232,9 @@ struct dsi_panel {
 	struct dsi_qsync_capabilities qsync_caps;
 
 	char dsc_pps_cmd[DSI_CMD_PPS_SIZE];
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	void *panel_private;
+#endif
 	enum dsi_dms_mode dms_mode;
 
 	bool sync_broadcast_en;
@@ -355,5 +361,14 @@ void dsi_panel_ext_bridge_put(struct dsi_panel *panel);
 
 void dsi_panel_calc_dsi_transfer_time(struct dsi_host_common_cfg *config,
 		struct dsi_display_mode *mode, u32 frame_threshold_us);
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+int dsi_panel_power_on(struct dsi_panel *panel);
+int dsi_panel_power_off(struct dsi_panel *panel);
+int dsi_panel_tx_cmd_set(struct dsi_panel *panel, enum dsi_cmd_set_type type);
+int ss_dsi_panel_parse_cmd_sets(struct dsi_panel_cmd_set *cmd_sets,
+		struct device_node *of_node);
+int dsi_panel_reset_alone(struct dsi_panel *panel);
+#endif
 
 #endif /* _DSI_PANEL_H_ */

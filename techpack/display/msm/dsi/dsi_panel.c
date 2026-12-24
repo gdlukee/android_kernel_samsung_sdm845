@@ -12,7 +12,11 @@
 #include <video/mipi_display.h>
 
 #include "dsi_panel.h"
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+#include "ss_dsi_panel_common.h"
+#else
 #include "dsi_panel_s6e3fa5.h"
+#endif
 #include "dsi_ctrl_hw.h"
 #include "dsi_parser.h"
 #include "sde_dbg.h"
@@ -449,10 +453,22 @@ static int dsi_panel_set_pinctrl_state(struct dsi_panel *panel, bool enable)
 }
 
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+int dsi_panel_power_on(struct dsi_panel *panel)
+#else
 static int dsi_panel_power_on(struct dsi_panel *panel)
+#endif
 {
 	int rc = 0;
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	struct samsung_display_driver_data *vdd = panel->panel_private;
+
+	if (!ss_panel_attach_get(panel->panel_private)) {
+		pr_info("PBA booting, skip to power on panel\n");
+		return 0;
+	}
+#endif
 	rc = dsi_pwr_enable_regulator(&panel->power_info, true);
 	if (rc) {
 		DSI_ERR("[%s] failed to enable vregs, rc=%d\n",
@@ -460,17 +476,25 @@ static int dsi_panel_power_on(struct dsi_panel *panel)
 		goto exit;
 	}
 
+
 	rc = dsi_panel_set_pinctrl_state(panel, true);
 	if (rc) {
 		DSI_ERR("[%s] failed to set pinctrl, rc=%d\n", panel->name, rc);
 		goto error_disable_vregs;
 	}
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	// reset panel alone in dsi_panel_prepare()
+	if (vdd->support_hall_ic)
+		goto exit;
+#endif
+
 	rc = dsi_panel_reset(panel);
 	if (rc) {
 		DSI_ERR("[%s] failed to reset panel, rc=%d\n", panel->name, rc);
 		goto error_disable_gpio;
 	}
+
 
 	goto exit;
 
@@ -490,9 +514,59 @@ exit:
 	return rc;
 }
 
-static int dsi_panel_power_off(struct dsi_panel *panel)
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+int dsi_panel_reset_alone(struct dsi_panel *panel)
 {
 	int rc = 0;
+
+	if (!ss_panel_attach_get(panel->panel_private)) {
+		pr_info("PBA booting, skip to power on panel\n");
+		return 0;
+	}
+
+	rc = dsi_panel_reset(panel);
+	if (rc) {
+		pr_err("[%s] failed to reset panel, rc=%d\n", panel->name, rc);
+		goto error_disable_gpio;
+	}
+
+	goto exit;
+
+error_disable_gpio:
+	if (gpio_is_valid(panel->reset_config.disp_en_gpio))
+		gpio_set_value(panel->reset_config.disp_en_gpio, 0);
+
+	if (gpio_is_valid(panel->bl_config.en_gpio))
+		gpio_set_value(panel->bl_config.en_gpio, 0);
+
+	(void)dsi_panel_set_pinctrl_state(panel, false);
+
+	(void)dsi_pwr_enable_regulator(&panel->power_info, false);
+
+exit:
+	return rc;
+}
+#endif
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+int dsi_panel_power_off(struct dsi_panel *panel)
+#else
+static int dsi_panel_power_off(struct dsi_panel *panel)
+#endif
+{
+	int rc = 0;
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	if (!ss_panel_attach_get(panel->panel_private)) {
+		pr_info("PBA booting, skip to power off panel\n");
+		return 0;
+	}
+
+	/* In case of lp11_init false, it should LP00 then reset low.
+	 * For margin between LP00 and reset, delay 5ms.
+	 */
+	mdelay(5);
+#endif
 
 	if (gpio_is_valid(panel->reset_config.disp_en_gpio))
 		gpio_set_value(panel->reset_config.disp_en_gpio, 0);
@@ -524,16 +598,54 @@ static int dsi_panel_power_off(struct dsi_panel *panel)
 
 	return rc;
 }
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
+				enum dsi_cmd_set_type type)
+#else
 static int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
 				enum dsi_cmd_set_type type)
+#endif
 {
 	int rc = 0, i = 0;
 	ssize_t len;
 	struct dsi_cmd_desc *cmds;
 	u32 count;
 	enum dsi_cmd_set_state state;
+#if !defined(CONFIG_DISPLAY_SAMSUNG)
 	struct dsi_display_mode *mode;
+#endif
 	const struct mipi_dsi_host_ops *ops = panel->host->ops;
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	struct samsung_display_driver_data *vdd = panel->panel_private;
+	struct dsi_panel_cmd_set *set;
+	struct dsi_display *display = container_of(panel->host, struct dsi_display, host);
+	size_t tot_tx_len = 0;
+
+	/* ss_get_cmds() gets proper QCT cmds or SS cmds for panel revision. */
+	set = ss_get_cmds(vdd, type);
+
+	cmds = set->cmds;
+	count = set->count;
+	state = set->state;
+
+	/* Block to send mipi packet in case of that exclusive mode
+	 * (exclusive_tx.enable) is enabled and
+	 * the packet has no token (exclusive_pass).
+	 * After exclusive mode released, send mipi packets.
+	 */
+	if (unlikely(vdd->exclusive_tx.enable &&
+			!set->exclusive_pass)) {
+		pr_info("[SDE] %s: wait.. cmd[%d]=%s\n", __func__,
+				type, ss_get_cmd_name(type));
+		wait_event(vdd->exclusive_tx.ex_tx_waitq,
+				!vdd->exclusive_tx.enable);
+		pr_info("[SDE] %s: pass, cmd[%d]=%s\n", __func__,
+				type, ss_get_cmd_name(type));
+	}
+	mutex_lock(&vdd->cmd_lock);
+#else
 
 	if (!panel || !panel->cur_mode)
 		return -EINVAL;
@@ -544,7 +656,23 @@ static int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
 	count = mode->priv_info->cmd_sets[type].count;
 	state = mode->priv_info->cmd_sets[type].state;
 	SDE_EVT32(type, state, count);
+#endif
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	if (cmds && (display->ctrl[cmds->msg.ctrl].ctrl->secure_mode)) {
+		for (i = 0 ; i < count ; i++) {
+			if (cmds->msg.tx_len > DSI_CTRL_MAX_CMD_FIFO_STORE_SIZE) {
+				pr_err("Over DSI_CTRL_MAX_CMD_FIFO_STORE_SIZE at secure_mode type = %d\n", type);
+				if (type != TX_MDNIE_TUNE)
+					WARN(1, "unexpected cmd type = %d\n", type);
+				goto error;
+			}
+			cmds++;
+		}
+		for (i = 0 ; i < count ; i++)
+			cmds--;
+	}
+#endif
 	if (count == 0) {
 		DSI_DEBUG("[%s] No commands to be sent for state(%d)\n",
 			 panel->name, type);
@@ -573,6 +701,9 @@ static int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
 		cmds++;
 	}
 error:
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	mutex_unlock(&vdd->cmd_lock);
+#endif
 	return rc;
 }
 
@@ -673,6 +804,11 @@ static int dsi_panel_update_backlight(struct dsi_panel *panel,
 	if (panel->bl_config.bl_inverted_dbv)
 		bl_lvl = (((bl_lvl & 0xff) << 8) | (bl_lvl >> 8));
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	rc = ss_brightness_dcs(panel->panel_private, bl_lvl, BACKLIGHT_NORMAL);
+	if (rc < 0)
+		pr_err("failed to update dcs backlight:%d\n", bl_lvl);
+#else
 	if (panel->bl_config.bl_dcs_subtype == 0xc2)
 		rc = dsi_panel_dcs_set_display_brightness_c2(dsi, bl_lvl);
 	else
@@ -680,6 +816,7 @@ static int dsi_panel_update_backlight(struct dsi_panel *panel,
 
 	if (rc < 0)
 		DSI_ERR("failed to update dcs backlight:%d\n", bl_lvl);
+#endif
 
 	return rc;
 }
@@ -756,9 +893,11 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 	case DSI_BACKLIGHT_PWM:
 		rc = dsi_panel_update_pwm_backlight(panel, bl_lvl);
 		break;
+#if !defined(CONFIG_DISPLAY_SAMSUNG)
 	case DSI_BACKLIGHT_S6E3FA5:
 		rc = dsi_panel_s6e3fa5_set_backlight(panel, bl_lvl);
 		break;
+#endif
 	default:
 		DSI_ERR("Backlight type(%d) not supported\n", bl->type);
 		rc = -ENOTSUPP;
@@ -839,9 +978,11 @@ static int dsi_panel_bl_register(struct dsi_panel *panel)
 	case DSI_BACKLIGHT_PWM:
 		rc = dsi_panel_pwm_register(panel);
 		break;
+#if !defined(CONFIG_DISPLAY_SAMSUNG)
 	case DSI_BACKLIGHT_S6E3FA5:
 		rc = dsi_panel_s6e3fa5_bl_register(panel);
 		break;
+#endif
 	default:
 		DSI_ERR("Backlight type(%d) not supported\n", bl->type);
 		rc = -ENOTSUPP;
@@ -877,9 +1018,11 @@ static int dsi_panel_bl_unregister(struct dsi_panel *panel)
 	case DSI_BACKLIGHT_PWM:
 		dsi_panel_pwm_unregister(panel);
 		break;
+#if !defined(CONFIG_DISPLAY_SAMSUNG)
 	case DSI_BACKLIGHT_S6E3FA5:
 		dsi_panel_s6e3fa5_bl_unregister(panel);
 		break;
+#endif
 	default:
 		DSI_ERR("Backlight type(%d) not supported\n", bl->type);
 		rc = -ENOTSUPP;
@@ -1817,6 +1960,281 @@ static int dsi_panel_parse_phy_props(struct dsi_panel *panel)
 error:
 	return rc;
 }
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+char *cmd_set_prop_map[SS_DSI_CMD_SET_MAX] = {
+	"qcom,mdss-dsi-pre-on-command",
+	"qcom,mdss-dsi-on-command",
+	"qcom,mdss-dsi-post-panel-on-command",
+	"qcom,mdss-dsi-pre-off-command",
+	"qcom,mdss-dsi-off-command",
+	"qcom,mdss-dsi-post-off-command",
+	"qcom,mdss-dsi-pre-res-switch",
+	"qcom,mdss-dsi-res-switch",
+	"qcom,mdss-dsi-post-res-switch",
+	"qcom,cmd-to-video-mode-switch-commands",
+	"qcom,cmd-to-video-mode-post-switch-commands",
+	"qcom,video-to-cmd-mode-switch-commands",
+	"qcom,video-to-cmd-mode-post-switch-commands",
+	"qcom,mdss-dsi-panel-status-command",
+	"qcom,mdss-dsi-lp1-command",
+	"qcom,mdss-dsi-lp2-command",
+	"qcom,mdss-dsi-nolp-command",
+	"PPS not parsed from DTSI, generated dynamically",
+	"ROI not parsed from DTSI, generated dynamically",
+	"qcom,mdss-dsi-timing-switch-command",
+	"qcom,mdss-dsi-post-mode-switch-on-command",
+	"qcom,mdss-dsi-qsync-on-commands",
+	"qcom,mdss-dsi-qsync-off-commands",
+	"DSI_CMD_SET_MAX not parsed from DTSI",
+
+	/* prop map for samsung display driver
+	 * Please property in proper boundary (TX, RX)
+	 */
+
+	/* samsung feature */
+	"SS_DSI_CMD_SET_START not parsed from DTSI",
+
+	/* TX */
+	"TX_CMD_START not parsed from DTSI",
+	"samsung,temp_dsc_tx_cmds_revA",
+	"samsung,display_on_tx_cmds_revA",
+	"samsung,display_off_tx_cmds_revA",
+	"samsung,brightness_tx_cmds_revA",
+	"samsung,manufacture_read_pre_tx_cmds_revA",
+	"samsung,level0_key_enable_tx_cmds_revA",
+	"samsung,level0_key_disable_tx_cmds_revA",
+	"samsung,level1_key_enable_tx_cmds_revA",
+	"samsung,level1_key_disable_tx_cmds_revA",
+	"samsung,level2_key_enable_tx_cmds_revA",
+	"samsung,level2_key_disable_tx_cmds_revA",
+	"TX_MDNIE_ADB_TEST not parsed from DTSI",
+	"samsung,lpm_on_tx_cmds_revA",
+	"samsung,lpm_off_tx_cmds_revA",
+	"samsung,lpm_ctrl_alpm_aod_on_tx_cmds_revA",
+	"samsung,lpm_ctrl_alpm_aod_off_tx_cmds_revA",
+	"samsung,lpm_2nit_tx_cmds_revA",
+	"samsung,lpm_10nit_tx_cmds_revA",
+	"samsung,lpm_30nit_tx_cmds_revA",
+	"samsung,lpm_40nit_tx_cmds_revA",
+	"samsung,lpm_60nit_tx_cmds_revA",
+	"samsung,lpm_ctrl_alpm_2nit_tx_cmds_revA",
+	"samsung,lpm_ctrl_alpm_10nit_tx_cmds_revA",
+	"samsung,lpm_ctrl_alpm_30nit_tx_cmds_revA",
+	"samsung,lpm_ctrl_alpm_40nit_tx_cmds_revA",
+	"samsung,lpm_ctrl_alpm_60nit_tx_cmds_revA",
+	"samsung,lpm_ctrl_alpm_off_tx_cmds_revA",
+	"samsung,lpm_ctrl_hlpm_2nit_tx_cmds_revA",
+	"samsung,lpm_ctrl_hlpm_10nit_tx_cmds_revA",
+	"samsung,lpm_ctrl_hlpm_30nit_tx_cmds_revA",
+	"samsung,lpm_ctrl_hlpm_40nit_tx_cmds_revA",
+	"samsung,lpm_ctrl_hlpm_60nit_tx_cmds_revA",
+	"samsung,lpm_ctrl_hlpm_off_tx_cmds_revA",
+	"samsung,lpm_brightnes_tx_cmds_revA",
+	"samsung,packet_size_tx_cmds_revA",
+	"samsung,reg_read_pos_tx_cmds_revA",
+	"samsung,mdnie_tx_cmds_revA",
+	"samsung,osc_te_fitting_tx_cmds_revA",
+	"samsung,avc_on_revA",
+	"samsung,ldi_fps_change_tx_cmds_revA",
+	"samsung,hmt_enable_tx_cmds_revA",
+	"samsung,hmt_disable_tx_cmds_revA",
+	"TX_HMT_LOW_PERSISTENCE_OFF_BRIGHT not parsed from DTSI",
+	"samsung,hmt_reverse_tx_cmds_revA",
+	"samsung,hmt_forward_tx_cmds_revA",
+	"samsung,ffc_tx_cmds_revA",
+	"samsung,dyn_mipi_clk_ffc_cmds_revA",
+	"samsung,cabc_on_tx_cmds_revA",
+	"samsung,cabc_off_tx_cmds_revA",
+	"samsung,tft_pwm_tx_cmds_revA",
+	"samsung,blic_dimming_cmds_revA",
+	"samsung,panel_ldi_vdd_offset_write_cmds_revA",
+	"samsung,panel_ldi_vddm_offset_write_cmds_revA",
+	"samsung,hsync_on_tx_cmds_revA",
+	"samsung,cabc_on_duty_tx_cmds_revA",
+	"samsung,cabc_off_duty_tx_cmds_revA",
+	"samsung,copr_enable_tx_cmds_revA",
+	"samsung,copr_disable_tx_cmds_revA",
+	"samsung,ccb_on_tx_cmds_revA",
+	"samsung,ccb_off_tx_cmds_revA",
+	"samsung,esd_recovery_1_tx_cmds_revA",
+	"samsung,esd_recovery_2_tx_cmds_revA",
+	"samsung,mcd_on_tx_cmds_revA",
+	"samsung,mcd_off_tx_cmds_revA",
+	"samsung,mcd_read_resistantant_pre_tx_cmds_revA", /* For read real MCD R/L resistance */
+	"samsung,mcd_read_resistantant_tx_cmds_revA", /* For read real MCD R/L resistance */
+	"samsung,mcd_read_resistantant_post_tx_cmds_revA", /* For read real MCD R/L resistance */
+	"samsung,gradual_acl_tx_cmds_revA",
+	"samsung,hw_cursor_tx_cmds_revA",
+	"samsung,panel_multires_fhd_to_wqhd_revA",
+	"samsung,panel_multires_hd_to_wqhd_revA",
+	"samsung,panel_multires_fhd_revA",
+	"samsung,panel_multires_hd_revA",
+	"samsung,panel_cover_control_enable_cmds_revA",
+	"samsung,panel_cover_control_disable_cmds_revA",
+	"samsung,hbm_gamma_tx_cmds_revA",
+	"samsung,hbm_etc_tx_cmds_revA",
+	"samsung,hbm_irc_tx_cmds_revA",
+	"samsung,hbm_off_tx_cmds_revA",
+	"samsung,aid_tx_cmds_revA",
+	"samsung,aid_subdivision_tx_cmds_revA",
+	"samsung,pac_aid_subdivision_tx_cmds_revA",
+	"samsung,acl_on_tx_cmds_revA",
+	"samsung,acl_off_tx_cmds_revA",
+	"samsung,elvss_tx_cmds_revA",
+	"samsung,elvss_pre_tx_cmds_revA",
+	"samsung,gamma_tx_cmds_revA",
+	"samsung,hmt_elvss_tx_cmds_revA",
+	"samsung,hmt_vint_tx_cmds_revA",
+	"samsung,hmt_gamma_tx_cmds_revA",
+	"samsung,hmt_aid_tx_cmds_revA",
+	"samsung,elvss_lowtemp_tx_cmds_revA",
+	"samsung,elvss_lowtemp2_tx_cmds_revA",
+	"samsung,smart_acl_elvss_tx_cmds_revA",
+	"samsung,smart_acl_elvss_lowtemp_tx_cmds_revA",
+	"samsung,vint_tx_cmds_revA",
+	"samsung,irc_tx_cmds_revA",
+	"samsung,irc_subdivision_tx_cmds_revA",
+	"samsung,pac_irc_subdivision_tx_cmds_revA",
+	"samsung,irc_off_tx_cmds_revA",
+	"samsung,micro_short_test_on_tx_cmds_revA",
+	"samsung,micro_short_test_off_tx_cmds_revA",
+	"TX_POC_CMD_START not parsed from DTSI",
+	"samsung,poc_enable_tx_cmds_revA",
+	"samsung,poc_disable_tx_cmds_revA",
+	"samsung,poc_erase_tx_cmds_revA",
+	"samsung,poc_erase1_tx_cmds_revA",
+	"samsung,poc_pre_erase_sector_tx_cmds_revA",
+	"samsung,poc_erase_sector_tx_cmds_revA",
+	"samsung,poc_post_erase_sector_tx_cmds_revA",
+	"samsung,poc_pre_write_tx_cmds_revA",
+	"samsung,poc_write_loop_start_tx_cmds_revA",
+	"samsung,poc_write_loop_data_add_tx_cmds_revA",
+	"samsung,poc_write_loop_data_tx_cmds_revA",
+	"samsung,poc_write_loop_end_tx_cmds_revA",
+	"samsung,poc_post_write_tx_cmds_revA",
+	"samsung,poc_pre_read_tx_cmds_revA",
+	"samsung,poc_read_tx_cmds_revA",
+	"samsung,poc_post_read_tx_cmds_revA",
+	"samsung,reg_poc_read_pos_tx_cmds_revA",
+	"samsung,poc_compensation_cmds_revA",
+	"TX_POC_CMD_END not parsed from DTSI",
+	"samsung,gct_enter_tx_cmds_revA",
+	"samsung,gct_mid_tx_cmds_revA",
+	"samsung,gct_exit_tx_cmds_revA",
+	"TX_DDI_RAM_IMG_DATA not parsed from DTSI",
+	"samsung,gray_spot_test_on_tx_cmds_revA",
+	"samsung,gray_spot_test_off_tx_cmds_revA",
+	"samsung,isc_defect_test_on_tx_cmds_revA",
+	"samsung,isc_defect_test_off_tx_cmds_revA",
+
+	/* SELF IDLE DISPLAY */
+	"samsung,self_idle_aod_enter",
+	"samsung,self_idle_aod_exit",
+	"samsung,self_idle_timer_on",
+	"samsung,self_idle_timer_off",
+	"samsung,self_idle_move_on_pattern1",
+	"samsung,self_idle_move_on_pattern2",
+	"samsung,self_idle_move_on_pattern3",
+	"samsung,self_idle_move_on_pattern4",
+	"samsung,self_idle_move_off",
+
+	/* SELF AOD DISPLAY */
+	"TX_SELF_DISP_CMD_START not parsed from DTSI",
+	"samsung,self_dispaly_on",
+	"samsung,self_dispaly_off",
+	"samsung,self_time_set",
+	"samsung,self_move_on_100",
+	"samsung,self_move_on_200",
+	"samsung,self_move_on_500",
+	"samsung,self_move_on_1000",
+	"samsung,self_move_on_debug",
+	"samsung,self_move_reset",
+	"samsung,self_move_2c_sync_off",
+	"samsung,self_mask_mem_setting",
+	"samsung,self_mask_on",
+	"samsung,self_mask_on_factory",
+	"samsung,self_mask_off",
+	"TX_SELF_MASK_IMAGE not parsed from DTSI",
+	"samsung,self_icon_mem_setting",
+	"samsung,self_icon_grid",
+	"samsung,self_icon_on_grid_on",
+	"samsung,self_icon_on_grid_off",
+	"samsung,self_icon_off_grid_on",
+	"samsung,self_icon_off_grid_off",
+	"samsung,self_icon_grid_2c_sync_off",
+	"TX_SELF_ICON_IMAGE not parsed from DTSI",
+	"samsung,self_brightness_icon_on",
+	"samsung,self_brightness_icon_off",
+	"samsung,self_aclock_sidemem_setting",
+	"samsung,self_aclock_on",
+	"samsung,self_aclock_time_update",
+	"samsung,self_aclock_rotation",
+	"samsung,self_aclock_off",
+	"samsung,self_aclock_hide",
+	"TX_SELF_ACLOCK_IMAGE not parsed from DTSI",
+	"samsung,self_dclock_sidemem_setting",
+	"samsung,self_dclock_on",
+	"samsung,self_dclock_blinking_on",
+	"samsung,self_dclock_blinking_off",
+	"samsung,self_dclock_time_update",
+	"samsung,self_dclock_off",
+	"samsung,self_dclock_hide",
+	"TX_SELF_DCLOCK_IMAGE not parsed from DTSI",
+	"samsung,self_clock_2c_sync_off",
+	"TX_SELF_VIDEO_IMAGE not parsed from DTSI",
+	"samsung,self_video_mem_setting",
+	"samsung,self_video_on",
+	"samsung,self_video_of",
+	"samsung,self_disp_debug_rx_cmds",
+	"TX_SELF_DISP_CMD_END not parsed from DTSI",
+
+	/*FLASH GAMMA */
+	"samsung,flash_gamma_pre_tx_cmds_revA",
+	"samsung,flash_gamma_tx_cmds_revA",
+	"samsung,flash_gamma_post_tx_cmds_revA ",
+
+	"TX_CMD_END not parsed from DTSI",
+
+	/* RX */
+	"RX_CMD_START not parsed from DTSI",
+	"samsung,smart_dimming_mtp_rx_cmds_revA",
+	"samsung,manufacture_id_rx_cmds_revA",
+	"samsung,manufacture_id0_rx_cmds_revA",
+	"samsung,manufacture_id1_rx_cmds_revA",
+	"samsung,manufacture_id2_rx_cmds_revA",
+	"samsung,manufacture_date_rx_cmds_revA",
+	"samsung,ddi_id_rx_cmds_revA",
+	"samsung,cell_id_rx_cmds_revA",
+	"samsung,octa_id_rx_cmds_revA",
+	"samsung,rddpm_rx_cmds_revA",
+	"samsung,mtp_read_sysfs_rx_cmds_revA",
+	"samsung,elvss_rx_cmds_revA",
+	"samsung,irc_rx_cmds_revA",
+	"samsung,hbm_rx_cmds_revA",
+	"samsung,hbm2_rx_cmds_revA",
+	"samsung,mdnie_read_rx_cmds_revA",
+	"samsung,ldi_debug0_rx_cmds_revA",
+	"samsung,ldi_debug1_rx_cmds_revA",
+	"samsung,ldi_debug2_rx_cmds_revA",
+	"samsung,ldi_debug3_rx_cmds_revA",
+	"samsung,ldi_debug4_rx_cmds_revA",
+	"samsung,ldi_debug5_rx_cmds_revA",
+	"samsung,ldi_debug_logbuf_rx_cmds_revA",
+	"samsung,ldi_debug_pps1_rx_cmds_revA",
+	"samsung,ldi_debug_pps2_rx_cmds_revA",
+	"samsung,ldi_loading_det_rx_cmds_revA",
+	"samsung,ldi_fps_rx_cmds_revA",
+	"samsung,poc_read_rx_cmds_revA",
+	"samsung,poc_status_rx_cmds_revA",
+	"samsung,poc_checksum_rx_cmds_revA",
+	"samsung,poc_mca_check_rx_cmds_revA",
+	"samsung,gct_checksum_rx_cmds_revA",
+	"samsung,mcd_read_resistantant_rx_cmds_revA", /* For read real MCD R/L resistance */
+	"samsung,flash_gamma_rx_cmds_revA",
+	"RX_CMD_END not parsed from DTSI",
+};
+#else	/* #if defined(CONFIG_DISPLAY_SAMSUNG) */
 const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-pre-on-command",
 	"qcom,mdss-dsi-on-command",
@@ -2013,6 +2431,26 @@ static int dsi_panel_parse_cmd_sets_sub(struct dsi_panel_cmd_set *cmd,
 		goto error_free_mem;
 	}
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	/* samsung commands are set HS mode as default
+	 * without cmd_set_state_map
+	 */
+	if (type >= SS_DSI_CMD_SET_START) {
+		if (ss_is_read_cmd(type)) {
+			/* send mipi rx packets in LP mode to prevent SoT error.
+			 * case 03377897
+			 */
+			cmd->state = DSI_CMD_SET_STATE_LP;
+			cmd->cmds[0].msg.rx_len = data[8];
+			cmd->read_startoffset = data[9];
+		} else {
+			cmd->state = DSI_CMD_SET_STATE_HS;
+		}
+
+		return rc;
+	}
+#endif
+
 	state = utils->get_property(utils->data, cmd_set_state_map[type], NULL);
 	if (!state || !strcmp(state, "dsi_lp_mode")) {
 		cmd->state = DSI_CMD_SET_STATE_LP;
@@ -2032,6 +2470,113 @@ error:
 	return rc;
 
 }
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+static int ss_parse_cmd_sets_node(struct dsi_panel_cmd_set *set,
+				  enum dsi_cmd_set_type type,
+				  struct device_node *np)
+{
+	struct dsi_parser_utils u = *dsi_parser_get_of_utils();
+
+	if (!np)
+		return -ENOTSUPP;
+
+	u.data = np;
+	return dsi_panel_parse_cmd_sets_sub(set, type, &u);
+}
+
+/* ss_dsi_panel_parse_cmd_sets_sub:
+ * parse and save samsung mipi commands for each panel revision.
+ * If the panel revision has no dtsi data,
+ * set pointer to previous panel revision dtsi data.
+ */
+static int ss_dsi_panel_parse_cmd_sets_sub(struct dsi_panel_cmd_set *cmd,
+					enum dsi_cmd_set_type type,
+					struct device_node *of_node)
+{
+	int rc = 0;
+	int rev;
+	char *map;
+	struct dsi_panel_cmd_set *set_rev[SUPPORT_PANEL_REVISION];
+	int len;
+	char org_val;
+
+
+	if (!cmd_set_prop_map[type])
+		return -ENOTSUPP;
+
+	/* For revA */
+	cmd->cmd_set_rev[0] = cmd;
+
+	/* For revB ~ revT */
+	map = cmd_set_prop_map[type];
+	len = strlen(cmd_set_prop_map[type]);
+
+	org_val = map[len - 1];
+
+	for (rev = 1; rev < SUPPORT_PANEL_REVISION; rev++) {
+		set_rev[rev] = kzalloc(sizeof(struct dsi_panel_cmd_set),
+				GFP_KERNEL);
+		if (map[len - 1] >= 'A' && map[len - 1] <= 'Z')
+			map[len - 1] = 'A' + rev;
+
+		rc = ss_parse_cmd_sets_node(set_rev[rev], type, of_node);
+		if (rc) {
+			/* If there is no data for the panel rev,
+			 * copy previous panel rev data pointer.
+			 */
+			kfree(set_rev[rev]);
+			cmd->cmd_set_rev[rev] = cmd->cmd_set_rev[rev - 1];
+		} else {
+			cmd->cmd_set_rev[rev] = set_rev[rev];
+		}
+	}
+
+	/* cmd_set_prop_map will be used only for debugging log.
+	 * cmd_set_prop_map variable is located in ro. area.
+	 * PMK feature checks ro data between vmlinux and runtime kernel ram,
+	 * and reports error if thoes have different value.
+	 * Reset revision value to original value to make same value in vmlinux.
+	 */
+	if (map[len - 1] >= 'A' && map[len - 1] <= 'Z')
+		map[len - 1] = org_val;
+
+	return rc;
+}
+
+int ss_dsi_panel_parse_cmd_sets(struct dsi_panel_cmd_set *cmd_sets,
+		struct device_node *of_node)
+{
+	int rc = 0;
+	struct dsi_panel_cmd_set *set;
+	u32 i;
+	struct device_node *node = NULL;
+	struct device_node *self_display_node = of_parse_phandle(of_node,
+					   "ss,self_display", 0);
+
+	for (i = SS_DSI_CMD_SET_START; i < SS_DSI_CMD_SET_MAX; i++) {
+		set = &cmd_sets[i];
+		set->type = i;
+		set->count = 0;
+
+		/* Self display has different device node */
+		if (i >= TX_SELF_DISP_CMD_START && i <= TX_SELF_DISP_CMD_END)
+			node = self_display_node;
+		else
+			node = of_node;
+
+		rc = ss_parse_cmd_sets_node(set, i, node);
+		if (rc)
+			pr_debug("failed to parse set %d\n", i);
+
+		ss_dsi_panel_parse_cmd_sets_sub(set, i, node);
+	}
+
+	rc = 0;
+	return rc;
+}
+
+#endif  /* #if defined(CONFIG_DISPLAY_SAMSUNG)*/
 
 static int dsi_panel_parse_cmd_sets(
 		struct dsi_display_mode_priv_info *priv_info,
@@ -2431,6 +2976,17 @@ static int dsi_panel_parse_bl_config(struct dsi_panel *panel)
 
 	panel->bl_config.bl_inverted_dbv = utils->read_bool(utils->data,
 		"qcom,mdss-dsi-bl-inverted-dbv");
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	rc = utils->read_u32(utils->data, "qcom,mdss-brightness-default-level",
+		&val);
+	if (rc) {
+		pr_debug("[%s] brightness-default-level unspecified, defaulting to 25500\n",
+			 panel->name);
+		panel->bl_config.bl_level = 25500;
+	} else {
+		panel->bl_config.bl_level = val;
+	}
+#endif
 
 	if (panel->bl_config.type == DSI_BACKLIGHT_PWM) {
 		rc = dsi_panel_parse_bl_pwm_config(panel);
@@ -3314,6 +3870,10 @@ static int dsi_panel_parse_esd_config(struct dsi_panel *panel)
 			esd_config->status_mode = ESD_MODE_SW_BTA;
 		} else if (!strcmp(string, "reg_read")) {
 			esd_config->status_mode = ESD_MODE_REG_READ;
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+		} else if (!strcmp(string, "irq_check")) {
+			esd_config->status_mode = ESD_MODE_PANEL_IRQ;
+#endif
 		} else if (!strcmp(string, "te_signal_check")) {
 			if (panel->panel_mode == DSI_OP_CMD_MODE) {
 				esd_config->status_mode = ESD_MODE_PANEL_TE;
@@ -3535,6 +4095,17 @@ int dsi_panel_drv_init(struct dsi_panel *panel,
 	dev->lanes = 4;
 
 	panel->host = host;
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	/* In this point, vdd->panel_attach_status has invalid data.
+	 * So, use panel name to verify PBA booting,
+	 * intead of ss_panel_attach_get().
+	 */
+	if (!strcmp(panel->name, "ss_dsi_panel_PBA_BOOTING_FHD")) {
+		pr_info("PBA booting, skip to get vreg, gpios\n");
+		goto pba_booting;
+	}
+#endif
 	rc = dsi_panel_vreg_get(panel);
 	if (rc) {
 		DSI_ERR("[%s] failed to get panel regulators, rc=%d\n",
@@ -3564,6 +4135,10 @@ int dsi_panel_drv_init(struct dsi_panel *panel,
 		goto error_gpio_release;
 	}
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+pba_booting:
+	ss_panel_init(panel);
+#endif
 	goto exit;
 
 error_gpio_release:
@@ -3637,6 +4212,13 @@ int dsi_panel_get_mode_count(struct dsi_panel *panel)
 	utils = &panel->utils;
 
 	panel->num_timing_nodes = 0;
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	if (!strcmp(panel->name, "ss_dsi_panel_PBA_BOOTING_FHD")) {
+		pr_info("PBA booting, force to set num_timing_nodes 1\n");
+		panel->num_timing_nodes = 1;
+		return 0;
+	}
+#endif
 
 	timings_np = utils->get_child_by_name(utils->data,
 			"qcom,mdss-dsi-display-timings");
@@ -3969,6 +4551,10 @@ int dsi_panel_get_host_cfg_for_mode(struct dsi_panel *panel,
 	int rc = 0;
 	struct dsi_dyn_clk_caps *dyn_clk_caps = &panel->dyn_clk_caps;
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	struct samsung_display_driver_data *vdd;
+#endif
+
 	if (!panel || !mode || !config) {
 		DSI_ERR("invalid params\n");
 		return -EINVAL;
@@ -4001,6 +4587,12 @@ int dsi_panel_get_host_cfg_for_mode(struct dsi_panel *panel,
 		config->bit_clk_rate_hz_override = mode->priv_info->clk_rate_hz;
 
 	config->esc_clk_rate_hz = 19200000;
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	vdd = panel->panel_private;
+	if (vdd->dtsi_data.samsung_esc_clk_128M)
+		config->esc_clk_rate_hz = 12800000;
+#endif
+
 	mutex_unlock(&panel->panel_lock);
 	return rc;
 }
@@ -4043,8 +4635,14 @@ int dsi_panel_update_pps(struct dsi_panel *panel)
 	}
 
 	mutex_lock(&panel->panel_lock);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_send_cmd(panel->panel_private, TX_LEVEL0_KEY_ENABLE);
+#endif
+
+	ss_send_cmd(panel->panel_private, TX_LEVEL0_KEY_ENABLE);
 
 	priv_info = panel->cur_mode->priv_info;
+
 
 	set = &priv_info->cmd_sets[DSI_CMD_SET_PPS];
 
@@ -4064,6 +4662,9 @@ int dsi_panel_update_pps(struct dsi_panel *panel)
 
 	dsi_panel_destroy_cmd_packets(set);
 error:
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_send_cmd(panel->panel_private, TX_LEVEL0_KEY_DISABLE);
+#endif
 	mutex_unlock(&panel->panel_lock);
 	return rc;
 }
@@ -4077,6 +4678,9 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 		return -EINVAL;
 	}
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_set_exclusive_tx_lock_from_qct(panel->panel_private, true);
+#endif
 	mutex_lock(&panel->panel_lock);
 	if (!panel->panel_initialized)
 		goto exit;
@@ -4092,15 +4696,25 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 		panel->power_mode != SDE_MODE_DPMS_LP2)
 		dsi_pwr_panel_regulator_mode_set(&panel->power_info,
 			"ibb", REGULATOR_MODE_IDLE);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP1);
+#else
 	if (panel->bl_config.type == DSI_BACKLIGHT_S6E3FA5)
 		rc = dsi_panel_s6e3fa5_set_lpm(panel, true);
 	else
 		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP1);
+#endif
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP1 cmd, rc=%d\n",
 		       panel->name, rc);
 exit:
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_panel_low_power_config(panel->panel_private, true);
+#endif
 	mutex_unlock(&panel->panel_lock);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_set_exclusive_tx_lock_from_qct(panel->panel_private, false);
+#endif
 	return rc;
 }
 
@@ -4112,20 +4726,33 @@ int dsi_panel_set_lp2(struct dsi_panel *panel)
 		DSI_ERR("invalid params\n");
 		return -EINVAL;
 	}
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_set_exclusive_tx_lock_from_qct(panel->panel_private, true);
+#endif
 
 	mutex_lock(&panel->panel_lock);
 	if (!panel->panel_initialized)
 		goto exit;
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP2);
+#else
 	if (panel->bl_config.type == DSI_BACKLIGHT_S6E3FA5)
 		rc = dsi_panel_s6e3fa5_set_lpm(panel, true);
 	else
 		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP2);
+#endif
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP2 cmd, rc=%d\n",
 		       panel->name, rc);
 exit:
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_panel_low_power_config(panel->panel_private, true);
+#endif
 	mutex_unlock(&panel->panel_lock);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_set_exclusive_tx_lock_from_qct(panel->panel_private, false);
+#endif
 	return rc;
 }
 
@@ -4150,15 +4777,25 @@ int dsi_panel_set_nolp(struct dsi_panel *panel)
 	     panel->power_mode == SDE_MODE_DPMS_LP2))
 		dsi_pwr_panel_regulator_mode_set(&panel->power_info,
 			"ibb", REGULATOR_MODE_NORMAL);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_NOLP);
+#else
 	if (panel->bl_config.type == DSI_BACKLIGHT_S6E3FA5)
 		rc = dsi_panel_s6e3fa5_set_lpm(panel, false);
 	else
 		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_NOLP);
+#endif
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_NOLP cmd, rc=%d\n",
 		       panel->name, rc);
 exit:
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_panel_low_power_config(panel->panel_private, false);
+#endif
 	mutex_unlock(&panel->panel_lock);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_set_exclusive_tx_lock_from_qct(panel->panel_private, false);
+#endif
 	return rc;
 }
 
@@ -4181,6 +4818,17 @@ int dsi_panel_prepare(struct dsi_panel *panel)
 			goto error;
 		}
 	}
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	if (vdd->support_hall_ic)
+		dsi_panel_reset_alone(panel);
+
+	/* In case of lp11_init false, it should put 5ms delay
+	 * between LP11 and dcs tx.
+	 * TODO: get delay value from panel dtsi.
+	 */
+	if (!panel->lp11_init)
+		mdelay(5);
+#endif
 
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_PRE_ON);
 	if (rc) {
@@ -4191,6 +4839,10 @@ int dsi_panel_prepare(struct dsi_panel *panel)
 
 error:
 	mutex_unlock(&panel->panel_lock);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_set_exclusive_tx_lock_from_qct(vdd_old, false);
+#endif
+
 	return rc;
 }
 
@@ -4339,6 +4991,9 @@ int dsi_panel_send_roi_dcs(struct dsi_panel *panel, int ctrl_idx,
 	DSI_DEBUG("[%s] send roi x %d y %d w %d h %d\n", panel->name,
 			roi->x, roi->y, roi->w, roi->h);
 	SDE_EVT32(roi->x, roi->y, roi->w, roi->h);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_set_exclusive_tx_lock_from_qct(panel->panel_private, true);
+#endif
 
 	mutex_lock(&panel->panel_lock);
 
@@ -4348,6 +5003,9 @@ int dsi_panel_send_roi_dcs(struct dsi_panel *panel, int ctrl_idx,
 				panel->name, rc);
 
 	mutex_unlock(&panel->panel_lock);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_set_exclusive_tx_lock_from_qct(panel->panel_private, false);
+#endif
 
 	dsi_panel_destroy_cmd_packets(set);
 	dsi_panel_dealloc_cmd_packets(set);
@@ -4432,6 +5090,9 @@ int dsi_panel_mode_switch_to_vid(struct dsi_panel *panel)
 		       panel->name, rc);
 
 	mutex_unlock(&panel->panel_lock);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_set_exclusive_tx_lock_from_qct(panel->panel_private, false);
+#endif
 	return rc;
 }
 
@@ -4444,6 +5105,12 @@ int dsi_panel_switch(struct dsi_panel *panel)
 		return -EINVAL;
 	}
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	pr_info("DMS : send switch cmd\n");
+	ss_set_exclusive_tx_lock_from_qct(panel->panel_private, true);
+#endif
+
+
 	mutex_lock(&panel->panel_lock);
 
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_TIMING_SWITCH);
@@ -4452,6 +5119,9 @@ int dsi_panel_switch(struct dsi_panel *panel)
 		       panel->name, rc);
 
 	mutex_unlock(&panel->panel_lock);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_set_exclusive_tx_lock_from_qct(panel->panel_private, false);
+#endif
 	return rc;
 }
 
@@ -4463,6 +5133,11 @@ int dsi_panel_post_switch(struct dsi_panel *panel)
 		DSI_ERR("Invalid params\n");
 		return -EINVAL;
 	}
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	pr_info("DMS : send switch cmd\n");
+	ss_set_exclusive_tx_lock_from_qct(panel->panel_private, true);
+#endif
 
 	mutex_lock(&panel->panel_lock);
 
@@ -4485,18 +5160,29 @@ int dsi_panel_enable(struct dsi_panel *panel)
 	}
 
 	mutex_lock(&panel->panel_lock);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_panel_on_pre(panel->panel_private);
+#endif
 
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_ON);
 	if (rc) {
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_ON cmds, rc=%d\n",
 		       panel->name, rc);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+		ss_panel_on_post(panel->panel_private);
+#endif
 		goto error;
 	}
 
+#if !defined(CONFIG_DISPLAY_SAMSUNG)
 	if (panel->bl_config.type == DSI_BACKLIGHT_S6E3FA5)
 		dsi_panel_s6e3fa5_enable(panel);
+#endif
 
 	panel->panel_initialized = true;
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_panel_on_post(panel->panel_private);
+#endif
 error:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
@@ -4510,6 +5196,9 @@ int dsi_panel_post_enable(struct dsi_panel *panel)
 		DSI_ERR("invalid params\n");
 		return -EINVAL;
 	}
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_set_exclusive_tx_lock_from_qct(panel->panel_private, true);
+#endif
 
 	mutex_lock(&panel->panel_lock);
 
@@ -4521,6 +5210,10 @@ int dsi_panel_post_enable(struct dsi_panel *panel)
 	}
 error:
 	mutex_unlock(&panel->panel_lock);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_set_exclusive_tx_lock_from_qct(panel->panel_private, false);
+#endif
+
 	return rc;
 }
 
@@ -4532,9 +5225,16 @@ int dsi_panel_pre_disable(struct dsi_panel *panel)
 		DSI_ERR("invalid params\n");
 		return -EINVAL;
 	}
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_set_exclusive_tx_lock_from_qct(panel->panel_private, true);
+#endif
 
 	mutex_lock(&panel->panel_lock);
 
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_panel_off_pre(panel->panel_private);
+#endif
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_PRE_OFF);
 	if (rc) {
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_PRE_OFF cmds, rc=%d\n",
@@ -4544,6 +5244,10 @@ int dsi_panel_pre_disable(struct dsi_panel *panel)
 
 error:
 	mutex_unlock(&panel->panel_lock);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_set_exclusive_tx_lock_from_qct(panel->panel_private, false);
+#endif
+
 	return rc;
 }
 
@@ -4582,6 +5286,10 @@ int dsi_panel_disable(struct dsi_panel *panel)
 			rc = 0;
 		}
 	}
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_panel_off_post(panel->panel_private);
+#endif
 	panel->panel_initialized = false;
 	panel->power_mode = SDE_MODE_DPMS_OFF;
 
@@ -4597,6 +5305,9 @@ int dsi_panel_unprepare(struct dsi_panel *panel)
 		DSI_ERR("invalid params\n");
 		return -EINVAL;
 	}
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_set_exclusive_tx_lock_from_qct(panel->panel_private, true);
+#endif
 
 	mutex_lock(&panel->panel_lock);
 
@@ -4609,6 +5320,10 @@ int dsi_panel_unprepare(struct dsi_panel *panel)
 
 error:
 	mutex_unlock(&panel->panel_lock);
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	ss_set_exclusive_tx_lock_from_qct(panel->panel_private, false);
+#endif
+
 	return rc;
 }
 

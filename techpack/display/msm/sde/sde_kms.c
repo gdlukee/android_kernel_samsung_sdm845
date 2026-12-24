@@ -58,6 +58,14 @@
 #define CREATE_TRACE_POINTS
 #include "sde_trace.h"
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+#ifdef CONFIG_SEC_DEBUG
+#include <linux/sec_debug.h>
+#endif
+#include "ss_dsi_panel_common.h"
+#endif
+
+
 /* defines for secure channel call */
 #define MEM_PROTECT_SD_CTRL_SWITCH 0x18
 #define MDP_DEVICE_ID            0x1A
@@ -748,6 +756,12 @@ static int _sde_kms_release_splash_buffer(struct sde_kms *sde_kms,
 
 	if (!ramdump_base)
 		_sde_clear_boot_config(boot_cfg);
+#if defined(CONFIG_DISPLAY_SAMSUNG) && defined(CONFIG_SEC_DEBUG)
+	if (sec_debug_is_enabled()) {
+		pr_info("skip to free splash memory\n");
+		return 0;
+	}
+#endif
 
 	pfn_start = mem_addr >> PAGE_SHIFT;
 	pfn_end = (mem_addr + splash_buffer_size) >> PAGE_SHIFT;
@@ -2350,6 +2364,9 @@ static int sde_kms_check_secure_transition(struct msm_kms *kms,
 	bool sec_session = false, global_sec_session = false;
 	uint32_t fb_ns = 0, fb_sec = 0, fb_sec_dir = 0;
 	int i;
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	struct samsung_display_driver_data *vdd = samsung_get_vdd();
+#endif
 
 	if (!kms || !state) {
 		return -EINVAL;
@@ -2388,6 +2405,24 @@ static int sde_kms_check_secure_transition(struct msm_kms *kms,
 			global_crtc = crtc;
 		}
 	}
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	if (vdd->support_hall_ic) {
+		if (global_sec_session || sec_session) {
+			if (!vdd->folder_com->secure_display_mode) {
+				reinit_completion(&vdd->folder_com->secure_display_done);
+				SDE_DEBUG("enter secure display\n");
+				vdd->folder_com->secure_display_mode = true;
+			}
+		} else if (!global_sec_session && !sec_session) {
+			if (vdd->folder_com->secure_display_mode) {
+				vdd->folder_com->secure_display_mode = false;
+				SDE_DEBUG("exit secure display\n");
+				complete(&vdd->folder_com->secure_display_done);
+			}
+		}
+	}
+#endif
 
 	if (!global_sec_session && !sec_session)
 		return 0;
@@ -3096,6 +3131,11 @@ end:
 	return 0;
 }
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+extern int ss_dsi_panel_event_handler(
+		struct drm_device *dev, enum mdss_intf_events event, void *arg);
+#endif
+
 static const struct msm_kms_funcs kms_funcs = {
 	.hw_init         = sde_kms_hw_init,
 	.postinit        = sde_kms_postinit,
@@ -3127,6 +3167,10 @@ static const struct msm_kms_funcs kms_funcs = {
 	.postopen = _sde_kms_post_open,
 	.check_for_splash = sde_kms_check_for_splash,
 	.get_mixer_count = sde_kms_get_mixer_count,
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	.ss_callback	= ss_dsi_panel_event_handler,
+#endif
+
 };
 
 /* the caller api needs to turn on clock before calling it */
