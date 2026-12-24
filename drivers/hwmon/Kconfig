@@ -1949,4 +1949,12 @@ config SENSORS_ATK0110
 
 endif # ACPI
 
+config SENSORS_SEC_THERMISTOR
+	tristate "Samsung thermistor driver"
+	depends on IIO
+	default n
+	help
+	  This driver supports Samsung thermistor ADC reading and temperature
+	  conversion via IIO channels.
+
 endif # HWMON
