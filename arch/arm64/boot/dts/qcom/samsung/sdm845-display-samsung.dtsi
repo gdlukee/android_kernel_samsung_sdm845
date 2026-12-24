@@ -7,59 +7,59 @@
  * Galaxy S9, S9+, and Note 9.
  */
 
+&sde_dsi_active {
+	mux {
+		pins = "gpio6";
+		function = "gpio";
+	};
+
+	config {
+		pins = "gpio6";
+		drive-strength = <8>;
+		bias-disable = <0>;
+	};
+};
+
+&sde_dsi_suspend {
+	mux {
+		pins = "gpio6";
+		function = "gpio";
+	};
+
+	config {
+		pins = "gpio6";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+};
+
+&sde_te_active {
+	mux {
+		pins = "gpio10";
+		function = "mdp_vsync";
+	};
+
+	config {
+		pins = "gpio10";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+};
+
+&sde_te_suspend {
+	mux {
+		pins = "gpio10";
+		function = "mdp_vsync";
+	};
+
+	config {
+		pins = "gpio10";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+};
+
 &tlmm {
-	sde_dsi_active: sde_dsi_active {
-		mux {
-			pins = "gpio6";
-			function = "gpio";
-		};
-
-		config {
-			pins = "gpio6";
-			drive-strength = <8>;
-			bias-disable = <0>;
-		};
-	};
-
-	sde_dsi_suspend: sde_dsi_suspend {
-		mux {
-			pins = "gpio6";
-			function = "gpio";
-		};
-
-		config {
-			pins = "gpio6";
-			drive-strength = <2>;
-			bias-pull-down;
-		};
-	};
-
-	sde_te_active: sde_te_active {
-		mux {
-			pins = "gpio10";
-			function = "mdp_vsync";
-		};
-
-		config {
-			pins = "gpio10";
-			drive-strength = <2>;
-			bias-pull-down;
-		};
-	};
-
-	sde_te_suspend: sde_te_suspend {
-		mux {
-			pins = "gpio10";
-			function = "mdp_vsync";
-		};
-
-		config {
-			pins = "gpio10";
-			drive-strength = <2>;
-			bias-pull-down;
-		};
-	};
-
 	qupv3_se15_spi_pins: qupv3_se15_spi_pins {
 		qupv3_se15_spi_active: qupv3_se15_spi_active {
 			mux {

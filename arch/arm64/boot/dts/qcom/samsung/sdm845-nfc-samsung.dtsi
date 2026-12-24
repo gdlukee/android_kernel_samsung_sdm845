@@ -6,13 +6,11 @@
  * Samsung S3NRN82 NFC and embedded SE (eSE_p3) for CHN variants.
  */
 
-&pm8998_gpios {
-	nfc_clk_default: nfc_clk_default {
-		pins = "gpio21";
-		function = "normal";
-		input-enable;
-		power-source = <1>;
-	};
+&nfc_clk_default {
+	pins = "gpio21";
+	function = "normal";
+	input-enable;
+	power-source = <1>;
 };
 
 &tlmm {
