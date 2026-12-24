@@ -593,6 +593,7 @@ static void ss_panel_debug_create(struct samsung_display_driver_data *vdd)
 	/* TBD */
 }
 
+#ifdef CONFIG_SEC_DEBUG
 static bool ss_read_debug_partition(struct lcd_debug_t *value)
 {
 	return read_debug_partition(debug_index_lcd_debug_info, (void *)value);
@@ -613,6 +614,7 @@ void ss_inc_ftout_debug(const char *name)
 	strncpy(lcd_debug.ftout.name, name, MAX_FTOUT_NAME);
 	ss_write_debug_partition(&lcd_debug);
 }
+#endif
 
 #ifdef CONFIG_DISPLAY_USE_INFO
 static int dpci_notifier_callback(struct notifier_block *self,

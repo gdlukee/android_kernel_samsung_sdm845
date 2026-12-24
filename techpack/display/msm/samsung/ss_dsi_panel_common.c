@@ -1746,18 +1746,21 @@ int ss_panel_on_post(struct samsung_display_driver_data *vdd)
 
 int ss_panel_off_pre(struct samsung_display_driver_data *vdd)
 {
-	int rddpm, rddsm, errfg, dsierror;
 	int ret = 0;
 
 	LCD_INFO("+\n");
 #ifdef CONFIG_DISPLAY_USE_INFO
-	rddpm = ss_read_rddpm(vdd);
-	rddsm = ss_read_rddsm(vdd);
-	errfg = ss_read_errfg(vdd);
-	dsierror = ss_read_dsierr(vdd);
-	ss_read_pps_data(vdd);
-	SS_XLOG(rddpm, rddsm, errfg, dsierror);
-	LCD_INFO("panel dbg: %x %x %x %x\n", rddpm, rddsm, errfg, dsierror);
+	{
+		int rddpm, rddsm, errfg, dsierror;
+
+		rddpm = ss_read_rddpm(vdd);
+		rddsm = ss_read_rddsm(vdd);
+		errfg = ss_read_errfg(vdd);
+		dsierror = ss_read_dsierr(vdd);
+		ss_read_pps_data(vdd);
+		SS_XLOG(rddpm, rddsm, errfg, dsierror);
+		LCD_INFO("panel dbg: %x %x %x %x\n", rddpm, rddsm, errfg, dsierror);
+	}
 #endif
 
 	if (ss_is_esd_check_enabled(vdd)) {
