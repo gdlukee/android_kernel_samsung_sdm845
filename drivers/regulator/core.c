@@ -3553,6 +3553,28 @@ out:
 }
 EXPORT_SYMBOL_GPL(regulator_sync_voltage);
 
+#ifdef CONFIG_SEC_PM
+int regulator_set_short_detection(struct regulator *regulator,
+				  bool enable, int lv_uA)
+{
+	struct regulator_dev *rdev = regulator->rdev;
+	int ret;
+
+	regulator_lock(rdev);
+
+	if (!rdev->desc->ops->set_short_detection) {
+		ret = -EINVAL;
+		goto out;
+	}
+
+	ret = rdev->desc->ops->set_short_detection(rdev, enable, lv_uA);
+out:
+	regulator_unlock(rdev);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(regulator_set_short_detection);
+#endif /* CONFIG_SEC_PM */
+
 static int _regulator_get_voltage(struct regulator_dev *rdev)
 {
 	int sel, ret;

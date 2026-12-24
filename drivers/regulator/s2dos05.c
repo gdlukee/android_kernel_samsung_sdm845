@@ -1081,6 +1081,7 @@ static int s2dos05_pmic_probe(struct i2c_client *i2c,
 	   to meet the max 700mA current capability
 	   OCL [0x10]: OCL_ELVDD [3:2], OCL_ELVSS [1:0]
 	*/
+#ifdef CONFIG_SEC_PM
 	if (iodev->is_sm3080) {
 		if (pdata->ocl_max) {
 			ret = s2dos05_update_reg(iodev->i2c, S2DOS05_REG_OCL, 0xf, 0xf);
@@ -1097,6 +1098,7 @@ static int s2dos05_pmic_probe(struct i2c_client *i2c,
 			dev_info(&i2c->dev, "S2DOS05_REG_OCL: 0x%02X\n", val);
 		}
 	}
+#endif /* CONFIG_SEC_PM */
 
 #ifdef CONFIG_DRV_SAMSUNG_PMIC
 	/* create sysfs */
@@ -1172,7 +1174,8 @@ static int s2dos05_pmic_resume(struct device *dev)
 
 	pr_info("%s adc_mode : %d\n", __func__, s2dos05->adc_mode);
 	if (s2dos05->adc_mode > 0) {
-		int ret = s2dos05_update_reg(s2dos05->i2c, S2DOS05_REG_PWRMT_CTRL2,
+		int ret __maybe_unused = s2dos05_update_reg(s2dos05->i2c,
+				S2DOS05_REG_PWRMT_CTRL2,
 				s2dos05->adc_en_val & 0x80, ADC_EN_MASK);
 #ifdef CONFIG_SEC_PM_DEBUG
 		if (ret < 0)
