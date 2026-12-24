@@ -822,9 +822,18 @@ config REGULATOR_S2MPB03
 
 config DRV_SAMSUNG_PMIC
 	tristate "Samsung PMIC sysfs system"
-	depends on REGULATOR_S2MPB02 || REGULATOR_S2MPB03
+	depends on REGULATOR_S2MPB02 || REGULATOR_S2MPB03 || REGULATOR_S2DOS05
 	help
 	  This driver supports a Samsung PMIC sysfs.
+
+config REGULATOR_S2DOS05
+	tristate "SLSI S2DOS05 regulator"
+	depends on I2C
+	select DRV_SAMSUNG_PMIC
+	help
+	  This driver provides support for the voltage regulators of the S2DOS05.
+	  The S2DOS05 is a companion power management IC for smartphones.
+	  The S2DOS05 handles LDO and BUCK control.
 
 config REGULATOR_S2MPS11
 	tristate "Samsung S2MPS11/13/14/15/S2MPU02 voltage regulator"
