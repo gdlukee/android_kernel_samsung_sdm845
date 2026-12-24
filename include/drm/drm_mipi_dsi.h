@@ -46,7 +46,11 @@ struct mipi_dsi_msg {
 	u32 wait_ms;
 
 	size_t tx_len;
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	u8 *tx_buf;
+#else
 	const void *tx_buf;
+#endif
 
 	size_t rx_len;
 	void *rx_buf;
