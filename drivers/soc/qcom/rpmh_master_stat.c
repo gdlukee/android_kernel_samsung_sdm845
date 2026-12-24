@@ -64,10 +64,14 @@ struct msm_rpmh_master_data {
 static const struct msm_rpmh_master_data rpmh_masters[] = {
 	{"MPSS", MPSS, PID_MPSS},
 	{"ADSP", ADSP, PID_ADSP},
+#if !defined(CONFIG_ARCH_SDM845)
 	{"ADSP_ISLAND", SLPI_ISLAND, PID_ADSP},
+#endif
 	{"CDSP", CDSP, PID_CDSP},
 	{"SLPI", SLPI, PID_SLPI},
+#if !defined(CONFIG_ARCH_SDM845)
 	{"SLPI_ISLAND", SLPI_ISLAND, PID_SLPI},
+#endif
 	{"GPU", GPU, PID_GPU},
 	{"DISPLAY", DISPLAY, PID_DISPLAY},
 };
