@@ -38,10 +38,8 @@
 };
 
 &soc {
-	fingerprint: et5xx {
+	fingerprint: fingerprint {
 		compatible = "egis,et5xx";
-		interrupt-parent = <&tlmm>;
-		interrupts = <26 0>;
 		sleep-gpios = <&expander_gpios 20 0>;
 		ldo-gpios = <&expander_gpios 18 0>;
 		drdy-gpios = <&tlmm 26 GPIO_ACTIVE_HIGH>;

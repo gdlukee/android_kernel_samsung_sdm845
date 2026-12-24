@@ -12,6 +12,11 @@
 
 / {
 	aliases {
+		i2c9 = &qupv3_se4_i2c;
+		i2c10 = &qupv3_se7_i2c;
+		i2c11 = &qupv3_se11_i2c;
+		i2c12 = &qupv3_se14_i2c;
+		i2c14 = &mfc_i2c;
 		i2c22 = &i2c_22;
 		spi2 = &qupv3_se2_spi;
 		spi15 = &qupv3_se15_spi;
