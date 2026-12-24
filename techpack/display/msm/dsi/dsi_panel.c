@@ -621,7 +621,6 @@ static int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
 	struct samsung_display_driver_data *vdd = panel->panel_private;
 	struct dsi_panel_cmd_set *set;
 	struct dsi_display *display = container_of(panel->host, struct dsi_display, host);
-	size_t tot_tx_len = 0;
 
 	/* ss_get_cmds() gets proper QCT cmds or SS cmds for panel revision. */
 	set = ss_get_cmds(vdd, type);
@@ -4803,11 +4802,33 @@ exit:
 int dsi_panel_prepare(struct dsi_panel *panel)
 {
 	int rc = 0;
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	struct samsung_display_driver_data *vdd, *vdd_old;
+#endif
 
 	if (!panel) {
 		DSI_ERR("invalid params\n");
 		return -EINVAL;
 	}
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	vdd_old = vdd = (struct samsung_display_driver_data *) panel->panel_private;
+	ss_set_exclusive_tx_lock_from_qct(vdd_old, true);
+
+	if (vdd->support_hall_ic) {
+		mutex_lock(&vdd->folder_com->folder_com_data_lock);
+		if (vdd->folder_com->folder_flipping) {
+			gpio_set_value(vdd->select_panel_gpio, vdd->folder_com->hall_ic_status);
+			vdd->folder_com->folder_flipping = false;
+			vdd->folder_com->folder_sel_status = vdd->folder_com->hall_ic_status;
+			ss_selected_panel_set((vdd->folder_com->hall_ic_status == HALL_IC_OPEN) ? PRIMARY_DISPLAY_NDX : SECONDARY_DISPLAY_NDX);
+			vdd = samsung_get_vdd();
+			ss_sync_panels_vdd(vdd_old, vdd);
+			vdd->folder_need_delay_disp_on = true;
+		}
+		pr_info("%s [FOLDER] vdd ndx %d\n", __func__, vdd->ndx);
+		mutex_unlock(&vdd->folder_com->folder_com_data_lock);
+	}
+#endif
 
 	mutex_lock(&panel->panel_lock);
 

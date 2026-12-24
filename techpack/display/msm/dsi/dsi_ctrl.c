@@ -2702,7 +2702,9 @@ static void dsi_ctrl_handle_error_status(struct dsi_ctrl *dsi_ctrl,
 
 #if defined(CONFIG_DISPLAY_SAMSUNG)
 	inc_dpui_u32_field_nolock(DPUI_KEY_QCT_DSIE, 1);
+#ifdef CONFIG_DISPLAY_USE_INFO
 	samsung_get_vdd()->dsi_errors = error;
+#endif
 #endif
 }
 
