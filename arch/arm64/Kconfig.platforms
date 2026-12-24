@@ -246,6 +246,24 @@ config SEC_LYKANLTE_PROJECT
 	help
 	  Device-specific parts of the Samsung drivers for the W2019.
 
+config SEC_STARQLTE_PROJECT
+	bool "Samsung Galaxy S9 (starqlte)"
+	depends on ARCH_SDM845
+	help
+	  Device-specific parts of the Samsung drivers for the Galaxy S9.
+
+config SEC_STAR2QLTE_PROJECT
+	bool "Samsung Galaxy S9+ (star2qlte)"
+	depends on ARCH_SDM845
+	help
+	  Device-specific parts of the Samsung drivers for the Galaxy S9+.
+
+config SEC_CROWNQLTE_PROJECT
+	bool "Samsung Galaxy Note 9 (crownqlte)"
+	depends on ARCH_SDM845
+	help
+	  Device-specific parts of the Samsung drivers for the Galaxy Note 9.
+
 config ARCH_REALTEK
 	bool "Realtek Platforms"
 	help
