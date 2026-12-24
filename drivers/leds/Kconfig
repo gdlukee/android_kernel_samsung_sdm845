@@ -834,6 +834,13 @@ config LEDS_S2MPB02
 	  of the Samsung S2MPB02 companion PMIC. The camera driver uses it
 	  for the flash, and the torch is also available as an LED.
 
+config LEDS_MAX77705_RGB
+	tristate "LED support for MAX77705 RGB"
+	depends on MFD_MAX77705 && LEDS_CLASS && I2C
+	help
+	  If you say yes here you will get support for
+	  the MAX77705 RGB led chip.
+
 comment "LED Triggers"
 source "drivers/leds/trigger/Kconfig"
 
