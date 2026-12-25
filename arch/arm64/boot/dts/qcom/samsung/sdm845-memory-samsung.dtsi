@@ -15,6 +15,10 @@
 	};
 };
 
+&cont_splash_memory {
+	reg = <0x0 0x9d400000 0x0 0x02400000>;
+};
+
 &soc {
 	qcom,memshare {
 		qcom,client_4 {
