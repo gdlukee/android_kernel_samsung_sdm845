@@ -3905,10 +3905,8 @@ static int dwc3_msm_probe(struct platform_device *pdev)
 
 	mdwc->cc_dir_gpio = of_get_named_gpio(pdev->dev.of_node,
 					      "samsung,cc_dir", 0);
-	if (gpio_is_valid(mdwc->cc_dir_gpio) &&
-	    devm_gpio_request_one(&pdev->dev, mdwc->cc_dir_gpio, GPIOF_IN,
-				  "usb_cc_dir"))
-		mdwc->cc_dir_gpio = -EINVAL;
+	if (gpio_is_valid(mdwc->cc_dir_gpio))
+		gpio_direction_input(mdwc->cc_dir_gpio);
 
 	INIT_LIST_HEAD(&mdwc->req_complete_list);
 	INIT_WORK(&mdwc->resume_work, dwc3_resume_work);
