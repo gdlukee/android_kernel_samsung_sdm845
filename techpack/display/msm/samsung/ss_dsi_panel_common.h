@@ -1728,11 +1728,11 @@ static inline void ss_set_seamless_mode(struct samsung_display_driver_data *vdd)
 	panel->cur_mode->dsi_mode_flags |= DSI_MODE_FLAG_SEAMLESS;
 }
 
-// TODO: so far, qcomm bsp has no code to parse dtsi and save te gpio...
-// but it would be applied... maybe.. like panel->reset_config.reset_gpio, disp_en_gpio...
 static inline unsigned int ss_get_te_gpio(struct samsung_display_driver_data *vdd)
 {
-	return 10;
+	struct dsi_display *display = GET_DSI_DISPLAY(vdd);
+
+	return display ? display->disp_te_gpio : -EINVAL;
 }
 
 // TODO: find the code or symbols the get vblank enabled status...
