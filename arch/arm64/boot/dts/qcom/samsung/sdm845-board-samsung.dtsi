@@ -281,9 +281,6 @@
 };
 
 &qusb_phy0 {
-	vdd-supply = <&pm8998_l5>;
-	qcom,vdd-voltage-level = <0 800000 800000>;
-
 	qcom,qusb-phy-init-seq =
 		<0x23 0x210
 		 0x03 0x04
@@ -326,11 +323,6 @@
 
 	qcom,diff_tune_host = <0>;
 	qcom,diff_tune_device = <4>;
-};
-
-&usb_qmp_dp_phy {
-	vdd-supply = <&pm8998_l5>;
-	qcom,vdd-voltage-level = <0 800000 800000>;
 };
 
 &qupv3_se6_4uart {
