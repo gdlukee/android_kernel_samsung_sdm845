@@ -13,22 +13,6 @@
 	power-source = <1>;
 };
 
-&tlmm {
-	qupv3_se2_spi_sleep_out: qupv3_se2_spi_sleep_out {
-		mux {
-			pins = "gpio27", "gpio28", "gpio29", "gpio30";
-			function = "gpio";
-		};
-
-		config {
-			pins = "gpio27", "gpio28", "gpio29", "gpio30";
-			drive-strength = <6>;
-			bias-pull-down;
-			output-low;
-		};
-	};
-};
-
 &apps_rsc {
 	rpmh-regulator-ldoa14 {
 		pm8998_l14: regulator-l14 {
@@ -38,20 +22,6 @@
 			qcom,init-voltage = <1800000>;
 			qcom,init-mode = <RPMH_REGULATOR_MODE_LPM>;
 		};
-	};
-};
-
-&qupv3_se2_spi {
-	status = "ok";
-	/delete-property/ pinctrl-1;
-	pinctrl-1 = <&qupv3_se2_spi_sleep_out>;
-
-	ese_spi@0 {
-		compatible = "ese_p3";
-		reg = <0>;
-		spi-max-frequency = <16000000>;
-		ese,1p8_pvdd = "pm8998_lvs2";
-		ese,ap_vendor = "qualcomm";
 	};
 };
 

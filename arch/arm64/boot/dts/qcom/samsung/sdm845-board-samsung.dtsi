@@ -18,7 +18,6 @@
 		i2c12 = &qupv3_se14_i2c;
 		i2c14 = &mfc_i2c;
 		i2c22 = &i2c_22;
-		spi2 = &qupv3_se2_spi;
 		spi15 = &qupv3_se15_spi;
 	};
 };
