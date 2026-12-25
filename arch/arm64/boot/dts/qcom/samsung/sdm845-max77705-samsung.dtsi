@@ -118,8 +118,6 @@
 
 &qupv3_se14_i2c {
 	status = "ok";
-	pinctrl-0 = <&qupv3_se14_i2c_active &max77705_irq_default>;
-	pinctrl-1 = <&qupv3_se14_i2c_sleep &max77705_irq_default>;
 
 	max77705: pmic@66 {
 		compatible = "maxim,max77705";
