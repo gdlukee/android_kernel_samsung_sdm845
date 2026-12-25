@@ -2944,11 +2944,13 @@ static int mfc_chg_get_property(struct power_supply *psy,
 			break;
 #if defined(CONFIG_DISABLE_MFC_IC)
 		case POWER_SUPPLY_EXT_PROP_WPC_EN:
-			val->intval = gpio_get_value(charger->pdata->wpc_en);
+			val->intval = gpio_is_valid(charger->pdata->wpc_en) ?
+				gpio_get_value(charger->pdata->wpc_en) : 0;
 			break;
 #endif
 		case POWER_SUPPLY_EXT_PROP_MONITOR_WORK:
-			if (gpio_get_value(charger->pdata->wpc_en))
+			if (gpio_is_valid(charger->pdata->wpc_en) &&
+					gpio_get_value(charger->pdata->wpc_en))
 				pr_info("@DIS_MFC %s: charger->wpc_en_flag(0x%x)\n", __func__, charger->wpc_en_flag);
 			break;
 #if defined(CONFIG_TX_GEAR_PHM_VOUT_CTRL)
@@ -5491,6 +5493,8 @@ static int mfc_chg_parse_dt(struct device *dev,
 		/* wpc_det */
 		ret = pdata->wpc_det = of_get_named_gpio_flags(np, "battery,wpc_det",
 				0, &irq_gpio_flags);
+		if (ret == -EPROBE_DEFER)
+			return -EPROBE_DEFER;
 		if (ret < 0) {
 			dev_err(dev, "%s : can't get wpc_det\r\n", __FUNCTION__);
 		} else {
@@ -5500,6 +5504,8 @@ static int mfc_chg_parse_dt(struct device *dev,
 		/* wpc_int (This GPIO means MFC_AP_INT) */
 		ret = pdata->wpc_int = of_get_named_gpio_flags(np, "battery,wpc_int",
 				0, &irq_gpio_flags);
+		if (ret == -EPROBE_DEFER)
+			return -EPROBE_DEFER;
 		if (ret < 0) {
 			dev_err(dev, "%s : can't wpc_int\r\n", __FUNCTION__);
 		} else {
@@ -5510,6 +5516,8 @@ static int mfc_chg_parse_dt(struct device *dev,
 		/* mst_pwr_en (MST PWR EN) */
 		ret = pdata->mst_pwr_en = of_get_named_gpio_flags(np, "battery,mst_pwr_en",
 				0, &irq_gpio_flags);
+		if (ret == -EPROBE_DEFER)
+			return -EPROBE_DEFER;
 		if (ret < 0) {
 			dev_err(dev, "%s : can't mst_pwr_en\r\n", __FUNCTION__);
 		}
@@ -5517,6 +5525,8 @@ static int mfc_chg_parse_dt(struct device *dev,
 		/* wpc_en (MFC EN) */
 		ret = pdata->wpc_en = of_get_named_gpio_flags(np, "battery,wpc_en",
 				0, &irq_gpio_flags);
+		if (ret == -EPROBE_DEFER)
+			return -EPROBE_DEFER;
 		if (ret < 0) {
 			dev_err(dev, "%s : can't wpc_en\r\n", __FUNCTION__);
 		}

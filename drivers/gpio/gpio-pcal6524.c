@@ -459,6 +459,8 @@ static int pcal6524_parse_dt(struct device *dev,
 		return ret;
 	}
 	pdata->reset_gpio = of_get_named_gpio(np, "pcal6524,reset-gpio", 0);
+	if (pdata->reset_gpio == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
 	/* Get pinctrl if target uses pinctrl */
 	reset_pinctrl = devm_pinctrl_get_select(dev, "expander_reset_setting");
 	if (IS_ERR(reset_pinctrl)) {
@@ -477,9 +479,9 @@ static int pcal6524_parse_dt(struct device *dev,
 
 	pdata->vdd = devm_regulator_get(dev, "pcal6524,vdd");
 	if (IS_ERR(pdata->vdd)) {
-		pr_err("%s: cannot get pcal6524,vdd\n", __func__);
-		ret = -ENOMEM;
-		return ret;
+		ret = PTR_ERR(pdata->vdd);
+		pr_err("%s: cannot get pcal6524,vdd (%d)\n", __func__, ret);
+		return (ret == -EPROBE_DEFER) ? ret : -ENOMEM;
 	} else if (!regulator_get_voltage(pdata->vdd)) {
 		ret = regulator_set_voltage(pdata->vdd, 1800000, 1800000);
 		if (ret < 0) {
@@ -927,6 +929,7 @@ static int pcal6524_gpio_probe(struct i2c_client *client,
 	gc->can_sleep = 0;
 	/*Require dev to use the of_gpio api*/
 	gc->parent = &client->dev;
+	gc->of_node = np;
 
 	gc->base = pdata->gpio_start;
 	gc->ngpio = pdata->ngpio;

@@ -703,9 +703,15 @@ static int sec_nfc_parse_dt(struct device *dev, struct sec_nfc_platform_data *pd
 	struct device_node *np = dev->of_node;
 
 	pdata->ven = of_get_named_gpio(np, "sec-nfc,ven-gpio", 0);
+	if (pdata->ven == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
 	pdata->firm = of_get_named_gpio(np, "sec-nfc,firm-gpio", 0);
+	if (pdata->firm == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
 	pdata->wake = pdata->firm;
 	pdata->irq = of_get_named_gpio(np, "sec-nfc,irq-gpio", 0);
+	if (pdata->irq == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
 
 	if (of_get_property(dev->of_node, "sec-nfc,nfc_ap_clk", NULL)) {
 		pdata->clk_req = of_get_named_gpio(np, "sec-nfc,clk_req-gpio", 0);
