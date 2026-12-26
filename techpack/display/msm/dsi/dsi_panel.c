@@ -5193,7 +5193,7 @@ int dsi_panel_enable(struct dsi_panel *panel)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_ON cmds, rc=%d\n",
 		       panel->name, rc);
 #if defined(CONFIG_DISPLAY_SAMSUNG)
-		ss_panel_on_post(panel->panel_private);
+		ss_panel_off_pre(panel->panel_private);
 #endif
 		goto error;
 	}

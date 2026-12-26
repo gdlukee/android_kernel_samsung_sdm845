@@ -3028,13 +3028,11 @@ static ssize_t dsi_host_transfer(struct mipi_dsi_host *host,
 
 		rc = dsi_ctrl_cmd_transfer(display->ctrl[ctrl_idx].ctrl, msg,
 				&cmd_flags);
-		if (((cmd_flags & DSI_CTRL_CMD_READ) && rc <= 0) ||
-				(!(cmd_flags & DSI_CTRL_CMD_READ) && rc)) {
-			pr_err("[%s] cmd transfer failed, rc=%d, flags=%x cmd = %x\n",
-			       ss_get_cmd_name(vdd->cmd_type), rc, cmd_flags,
-			       ((const u8 *)msg->tx_buf)[0]);
-			SDE_DBG_DUMP("sde", "dsi0_ctrl", "dsi0_phy", "dsi1_ctrl",
-				"dsi1_phy", "vbif", "dbg_bus", "vbif_dbg_bus", "panic");
+		if (is_read && rc >= 0 && rc != msg->rx_len)
+			rc = -EIO;
+		if (rc < 0) {
+			DSI_ERR("[%s] cmd transfer failed, rc=%d, flags=%x\n",
+				ss_get_cmd_name(vdd->cmd_type), rc, cmd_flags);
 			goto error_disable_cmd_engine;
 		}
 #else

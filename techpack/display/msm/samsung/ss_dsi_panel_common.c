@@ -197,6 +197,7 @@ static void ss_event_frame_update(
 {
 	struct panel_func *panel_func = NULL;
 	static u8 frame_count = 1;
+	int rc;
 
 	panel_func = &vdd->panel_func;
 
@@ -232,9 +233,13 @@ static void ss_event_frame_update(
 				frame_count++;
 				goto skip_display_on;
 			}
+			rc = ss_send_cmd(vdd, TX_DISPLAY_ON);
+			if (rc) {
+				pr_err_ratelimited("DSI%d: DISPLAY_ON failed: %d\n",
+						vdd->ndx, rc);
+				goto skip_display_on;
+			}
 			frame_count = 1;
-
-			ss_send_cmd(vdd, TX_DISPLAY_ON);
 			vdd->display_status_dsi.wait_disp_on = false;
 
 			if (vdd->panel_func.samsung_backlight_late_on)
@@ -1003,7 +1008,7 @@ int ss_send_cmd(struct samsung_display_driver_data *vdd,
 	struct dsi_display *dsi_display = GET_DSI_DISPLAY(vdd);
 	struct dsi_panel_cmd_set *set;
 	bool is_vdd_locked = false;
-	int rc = 0;
+	int rc = 0, clk_rc;
 
 	if (IS_ERR_OR_NULL(vdd)) {
 		LCD_ERR("vdd is null\n");
@@ -1021,6 +1026,9 @@ int ss_send_cmd(struct samsung_display_driver_data *vdd,
 	 * cmd_lock guarantees exclusive tx cmds without vdd_lock.
 	 */
 	set = ss_get_cmds(vdd, type);
+	if (SS_IS_CMDS_NULL(set) || !set->count)
+		return -ENODATA;
+
 	if (likely(!vdd->exclusive_tx.enable || !set->exclusive_pass)) {
 		mutex_lock(&vdd->vdd_lock);
 		is_vdd_locked = true;
@@ -1029,6 +1037,7 @@ int ss_send_cmd(struct samsung_display_driver_data *vdd,
 	if (ss_is_panel_off(vdd) || (vdd->panel_func.samsung_lvds_write_reg)) {
 		LCD_ERR("skip to tx cmd (%d), panel off (%d)\n",
 				type, ss_is_panel_off(vdd));
+		rc = -EAGAIN;
 		goto error;
 	}
 
@@ -1049,15 +1058,17 @@ int ss_send_cmd(struct samsung_display_driver_data *vdd,
 		goto error;
 	}
 
-	dsi_panel_tx_cmd_set(panel, type);
+	rc = dsi_panel_tx_cmd_set(panel, type);
 
-	rc = dsi_display_clk_ctrl(dsi_display->dsi_clk_handle,
+	clk_rc = dsi_display_clk_ctrl(dsi_display->dsi_clk_handle,
 			DSI_ALL_CLKS, DSI_CLK_OFF);
-	if (rc) {
+	if (clk_rc)
 		pr_err("[%s] failed to disable DSI core clocks, rc=%d\n",
-				dsi_display->name, rc);
+				dsi_display->name, clk_rc);
+	if (!rc)
+		rc = clk_rc;
+	if (rc)
 		goto error;
-	}
 
 	if (vdd->debug_data->print_cmds)
 		LCD_INFO("Send cmd(%d): %s --\n", type, ss_get_cmd_name(type));
@@ -1331,9 +1342,9 @@ int ss_panel_data_read(struct samsung_display_driver_data *vdd,
 {
 	struct dsi_panel_cmd_set *set;
 	struct dsi_panel_cmd_set *read_pos_cmd;
-	static u8 rx_buffer[MAX_LEN_RX_BUF] = {0,};
+	static u8 rx_buffer[MAX_LEN_RX_BUF];
 	char show_buffer[MAX_LEN_RX_BUF] = {0,};
-	char temp_buffer[MAX_LEN_RX_BUF] = {0,};
+	int rc = 0;
 	int orig_rx_len = 0;
 	int new_rx_len = 0;
 	int orig_offset = 0;
@@ -1369,16 +1380,9 @@ int ss_panel_data_read(struct samsung_display_driver_data *vdd,
 		return -EINVAL;
 	}
 
-	/* enable level key */
-	if (level_key & LEVEL1_KEY)
-		ss_send_cmd(vdd, TX_LEVEL1_KEY_ENABLE);
-	if (level_key & LEVEL2_KEY)
-		ss_send_cmd(vdd, TX_LEVEL2_KEY_ENABLE);
-
-	set->cmds[0].msg.rx_buf = rx_buffer;
-
 	read_pos_cmd = ss_get_cmds(vdd, TX_REG_READ_POS);
-	if (!read_pos_cmd || !read_pos_cmd->cmds || !read_pos_cmd->count) {
+	if (!read_pos_cmd || !read_pos_cmd->cmds || !read_pos_cmd->count ||
+	    read_pos_cmd->cmds->msg.tx_len < 2) {
 		LCD_ERR("no TX_REG_READ_POS cmd (%d)\n", type);
 		return -EINVAL;
 	}
@@ -1386,6 +1390,18 @@ int ss_panel_data_read(struct samsung_display_driver_data *vdd,
 	orig_rx_len = set->cmds[0].msg.rx_len;
 	orig_offset = new_offset = set->read_startoffset;
 
+	if (level_key & LEVEL1_KEY) {
+		rc = ss_send_cmd(vdd, TX_LEVEL1_KEY_ENABLE);
+		if (rc)
+			return rc;
+	}
+	if (level_key & LEVEL2_KEY) {
+		rc = ss_send_cmd(vdd, TX_LEVEL2_KEY_ENABLE);
+		if (rc)
+			goto disable_keys;
+	}
+
+	set->cmds[0].msg.rx_buf = rx_buffer;
 	loop_limit = (orig_rx_len + RX_SIZE_LIMIT - 1) / RX_SIZE_LIMIT;
 
 	LCD_DEBUG("orig_rx_len (%d) , orig_offset (%d) loop_limit (%d)\n", orig_rx_len, orig_offset, loop_limit);
@@ -1398,22 +1414,21 @@ int ss_panel_data_read(struct samsung_display_driver_data *vdd,
 
 		LCD_DEBUG("new_offset (%d) new_rx_len (%d) \n", new_offset, new_rx_len);
 
-		ss_send_cmd(vdd, TX_REG_READ_POS);
+		rc = ss_send_cmd(vdd, TX_REG_READ_POS);
+		if (rc)
+			break;
 
 		set->cmds[0].msg.rx_len = new_rx_len;
 
-		/* RX */
-		ss_send_cmd(vdd, type);
+		rc = ss_send_cmd(vdd, type);
+		if (rc)
+			break;
 
-		/* oopy to buffer */
-		memcpy(&buffer[show_cnt], rx_buffer, new_rx_len);
-
-		/* snprint */
-		memcpy(temp_buffer, set->cmds[0].msg.rx_buf, new_rx_len);
-		for (j = 0; j < new_rx_len; j++, show_cnt++) {
-			pos += snprintf(show_buffer + pos, sizeof(show_buffer) - pos, "%02x ",
-				temp_buffer[j]);
-		}
+		memcpy(buffer + show_cnt, rx_buffer, new_rx_len);
+		for (j = 0; j < new_rx_len; j++)
+			pos += scnprintf(show_buffer + pos, sizeof(show_buffer) - pos,
+					"%02x ", rx_buffer[j]);
+		show_cnt += new_rx_len;
 
 		/* increase gPara offset */
 		new_offset += new_rx_len;
@@ -1425,11 +1440,14 @@ int ss_panel_data_read(struct samsung_display_driver_data *vdd,
 	/* restore rx len */
 	set->cmds[0].msg.rx_len = orig_rx_len;
 
-	/* disable level key */
+disable_keys:
 	if (level_key & LEVEL1_KEY)
 		ss_send_cmd(vdd, TX_LEVEL1_KEY_DISABLE);
 	if (level_key & LEVEL2_KEY)
 		ss_send_cmd(vdd, TX_LEVEL2_KEY_DISABLE);
+
+	if (rc)
+		return rc;
 
 	LCD_INFO("[%d]%s, addr: 0x%x, off: %d, len: %d, buf: %s\n",
 			type, ss_get_cmd_name(type),

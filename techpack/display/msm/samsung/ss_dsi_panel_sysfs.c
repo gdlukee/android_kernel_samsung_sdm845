@@ -959,8 +959,9 @@ end:
 #endif
 
 #define read_buf_max (256)
-unsigned char readbuf[read_buf_max] = {0x0, };
-unsigned int readaddr, readlen, readpos;
+static DEFINE_MUTEX(mtp_lock);
+static unsigned char readbuf[read_buf_max] = {0x0, };
+static unsigned int readlen;
 
 static ssize_t ss_read_mtp_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
@@ -976,6 +977,7 @@ static ssize_t ss_read_mtp_show(struct device *dev,
 
     vdd = ss_check_hall_ic_get_vdd(vdd);
 
+	mutex_lock(&mtp_lock);
 	if (readlen && (readlen < read_buf_max)) {
 		for (i = 0; i < readlen; i++)
 			len += snprintf(buf + len, 10, "%02x%s", readbuf[i], (i == readlen - 1) ? "\n" : " ");
@@ -993,6 +995,8 @@ static ssize_t ss_read_mtp_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t size)
 {
 	struct dsi_panel_cmd_set *rx_cmds;
+	unsigned int addr, offset, len;
+	int rc;
 	struct samsung_display_driver_data *vdd =
 		(struct samsung_display_driver_data *)dev_get_drvdata(dev);
 
@@ -1001,36 +1005,34 @@ static ssize_t ss_read_mtp_store(struct device *dev,
 		return -ENODEV;
 	}
 
-    vdd = ss_check_hall_ic_get_vdd(vdd);
+	vdd = ss_check_hall_ic_get_vdd(vdd);
+	if (sscanf(buf, "%x %u %u", &addr, &offset, &len) != 3 ||
+	    addr > 0xff || offset > 0xff || !len || len >= sizeof(readbuf) ||
+	    len > 256 - offset)
+		return -EINVAL;
 
-	if (!ss_is_ready_to_send_cmd(vdd)) {
-		LCD_ERR("Panel is not ready. Panel State(%d)\n", vdd->panel_state);
-		return size;
+	if (!mutex_trylock(&vdd->exclusive_tx.ex_tx_lock))
+		return -EBUSY;
+
+	mutex_lock(&mtp_lock);
+	readlen = 0;
+	if (!ss_is_panel_on(vdd) || vdd->display_status_dsi.wait_disp_on ||
+	    vdd->panel_dead) {
+		rc = -EAGAIN;
+		goto out;
 	}
-
-	sscanf(buf, "%x %d %d", &readaddr, &readpos, &readlen);
-
-	if (readaddr > 0xFF || readpos > 0xFF || readlen > 0xFF) {
-		readaddr = readpos = readlen = 0;
-		goto err;
-	}
-
-	LCD_INFO("addr 0x(%x) pos(%d) len (%d)\n", readaddr, readpos, readlen);
 
 	rx_cmds = ss_get_cmds(vdd, RX_MTP_READ_SYSFS);
-	if (SS_IS_CMDS_NULL(rx_cmds)) {
-		LCD_ERR("No cmds for RX_MTP_READ_SYSFS.. \n");
-		goto err;
+	if (SS_IS_CMDS_NULL(rx_cmds) || rx_cmds->count != 1 ||
+	    !rx_cmds->cmds[0].msg.tx_len) {
+		rc = -ENODATA;
+		goto out;
 	}
 
-	rx_cmds->cmds[0].msg.tx_buf[0] =  readaddr;
-	rx_cmds->cmds[0].msg.tx_buf[1] =  readlen;
-	rx_cmds->cmds[0].msg.tx_buf[2] =  readpos;
+	rx_cmds->cmds[0].msg.tx_buf[0] = addr;
+	rx_cmds->cmds[0].msg.rx_len = len;
+	rx_cmds->read_startoffset = offset;
 
-	rx_cmds->cmds[0].msg.rx_len =  readlen;
-	rx_cmds->read_startoffset = readpos;
-
-	mutex_lock(&vdd->exclusive_tx.ex_tx_lock);
 	vdd->exclusive_tx.permit_frame_update = 1;
 	vdd->exclusive_tx.enable = 1;
 
@@ -1039,7 +1041,9 @@ static ssize_t ss_read_mtp_store(struct device *dev,
 	ss_set_exclusive_tx_packet(vdd, TX_LEVEL1_KEY_DISABLE, 1);
 	ss_set_exclusive_tx_packet(vdd, TX_REG_READ_POS, 1);
 
-	ss_panel_data_read(vdd, RX_MTP_READ_SYSFS, readbuf, LEVEL1_KEY);
+	rc = ss_panel_data_read(vdd, RX_MTP_READ_SYSFS, readbuf, LEVEL1_KEY);
+	if (!rc)
+		readlen = len;
 
 	ss_set_exclusive_tx_packet(vdd, RX_MTP_READ_SYSFS, 0);
 	ss_set_exclusive_tx_packet(vdd, TX_LEVEL1_KEY_ENABLE, 0);
@@ -1049,9 +1053,12 @@ static ssize_t ss_read_mtp_store(struct device *dev,
 	vdd->exclusive_tx.permit_frame_update = 0;
 	vdd->exclusive_tx.enable = 0;
 	wake_up_all(&vdd->exclusive_tx.ex_tx_waitq);
+out:
+	mutex_unlock(&mtp_lock);
 	mutex_unlock(&vdd->exclusive_tx.ex_tx_lock);
+	if (rc)
+		return rc;
 
-err:
 	return size;
 }
 
