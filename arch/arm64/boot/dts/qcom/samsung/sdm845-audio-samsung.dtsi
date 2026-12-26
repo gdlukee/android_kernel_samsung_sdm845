@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+#include "../sdm845-audio-overlay.dtsi"
+
 /*
  * WCD9340 (tavil) codec on SLIMbus and dual MAX98512 speaker amplifiers on
  * QUAT MI2S for Galaxy S9, S9+, and Note 9.
@@ -36,6 +38,7 @@
 	/delete-node/ msm_cdc_pinctrl_hph_en0;
 	/delete-node/ msm_cdc_pinctrl_hph_en1;
 	/delete-node/ swr_master;
+	/delete-node/ msm_cdc_pinctrl@49;
 
 	spk_amp_i2c: i2c-gpio-spk-amp {
 		compatible = "i2c-gpio";
@@ -120,6 +123,10 @@
 	/delete-property/ qcom,wsa-devs;
 	/delete-property/ qcom,wsa-aux-dev-prefix;
 
+	asoc-codec = <&stub_codec>, <&ext_disp_audio_codec>, <&max98512>;
+	asoc-codec-names = "msm-stub-codec.1", "msm-ext-disp-audio-codec-rx",
+			   "max98512";
+
 	qcom,audio-routing =
 		"RX_BIAS", "MCLK",
 		"AMIC2", "MIC BIAS2",
@@ -140,6 +147,7 @@
 	qcom,det_debounce_time_ms = <50>;
 	qcom,msm-mbhc-hs-mic-max-threshold-mv = <9999>;
 	qcom,msm-mbhc-hs-mic-min-threshold-mv = <640>;
+	samsung,mbhc-btn-thresholds-mv = <13 88 138 225 450 620 620 620>;
 
 	pinctrl-names = "quat_mi2s_disable", "quat_mi2s_enable";
 	pinctrl-0 = <&quat_mi2s_sleep &quat_mi2s_sd0_sleep &quat_mi2s_sd1_sleep>;
