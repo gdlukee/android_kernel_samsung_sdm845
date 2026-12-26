@@ -137,11 +137,11 @@ static struct max77705_haptic_pdata *of_max77705_haptic_dt(struct device *dev)
 	if (pdata == NULL)
 		return NULL;
 
-	if (!of_property_read_u32(np, "haptic,mode", &pdata->mode)) {
+	if (of_property_read_u32(np, "haptic,mode", &pdata->mode)) {
 		pr_info("[VIB] %s: mode reference fail\n", __func__);
 		pdata->mode = 1;
 	}
-	if (!of_property_read_u32(np, "haptic,divisor", &pdata->divisor)) {
+	if (of_property_read_u32(np, "haptic,divisor", &pdata->divisor)) {
 		pr_info("[VIB] %s: divisor reference fail\n", __func__);
 		pdata->divisor = 128;
 	}
