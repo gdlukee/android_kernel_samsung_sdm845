@@ -57,6 +57,24 @@ uint8_t ois_tele_data[DUAL_OIS_CAL_DATA_SIZE+1] = "\0";
 uint8_t ois_center_shift[DUAL_OIS_CAL_DATA_SIZE+1] = "\0";
 #endif
 
+static bool cam_eeprom_in_bounds(const struct cam_eeprom_memory_block_t *block,
+	uint32_t offset, size_t size)
+{
+	return block && block->mapdata && offset <= block->num_data &&
+		size <= (size_t)(block->num_data - offset);
+}
+
+static bool cam_eeprom_copy_from_map(
+	const struct cam_eeprom_memory_block_t *block,
+	void *dst, uint32_t offset, size_t size)
+{
+	if (!cam_eeprom_in_bounds(block, offset, size))
+		return false;
+
+	memcpy(dst, &block->mapdata[offset], size);
+	return true;
+}
+
 #ifdef CAM_EEPROM_DBG_DUMP
 static int cam_eeprom_dump(uint32_t subdev_id, uint8_t *mapdata, uint32_t addr, uint32_t size)
 {
@@ -96,16 +114,25 @@ static int cam_eeprom_update_module_info(struct cam_eeprom_ctrl_t *e_ctrl)
 
 	uint32_t normal_is_supported = 0;
 	uint8_t  normal_cri_rev = 0;
+	const struct cam_eeprom_memory_block_t *cal_data = NULL;
 
 	if (!e_ctrl) {
 		CAM_ERR(CAM_EEPROM, "e_ctrl is NULL");
 		return -EINVAL;
 	}
 
-	if (e_ctrl->soc_info.index == CAM_EEPROM_IDX_FRONT) // Front cam
-		map_ver = e_ctrl->cal_data.mapdata[FRONT_CAM_MAP_VERSION_ADDR];
+	cal_data = &e_ctrl->cal_data;
+	if (!cal_data->mapdata || !cal_data->num_data) {
+		CAM_ERR(CAM_EEPROM, "cal_data mapdata is NULL");
+		return -EINVAL;
+	}
+
+	if (e_ctrl->soc_info.index == CAM_EEPROM_IDX_FRONT)
+		cam_eeprom_copy_from_map(cal_data, &map_ver,
+			FRONT_CAM_MAP_VERSION_ADDR, sizeof(map_ver));
 	else
-		map_ver = e_ctrl->cal_data.mapdata[REAR_CAM_MAP_VERSION_ADDR];
+		cam_eeprom_copy_from_map(cal_data, &map_ver,
+			REAR_CAM_MAP_VERSION_ADDR, sizeof(map_ver));
 
 	if(!isalnum(map_ver))
 		CAM_INFO(CAM_EEPROM, "subdev_id: %d, map version = 0x%x", e_ctrl->soc_info.index, map_ver);
@@ -114,7 +141,9 @@ static int cam_eeprom_update_module_info(struct cam_eeprom_ctrl_t *e_ctrl)
 
 	if (e_ctrl->soc_info.index == 1) {
 		/* front sensor id */
-		memcpy(front_sensor_id, &e_ctrl->cal_data.mapdata[FROM_FRONT_SENSOR_ID_ADDR], FROM_SENSOR_ID_SIZE);
+		if (!cam_eeprom_copy_from_map(cal_data, front_sensor_id,
+				FROM_FRONT_SENSOR_ID_ADDR, FROM_SENSOR_ID_SIZE))
+			memset(front_sensor_id, 0, sizeof(front_sensor_id));
 		front_sensor_id[FROM_SENSOR_ID_SIZE] = '\0';
 		CAM_INFO(CAM_EEPROM,
 			"front sensor id = %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x",
@@ -124,7 +153,9 @@ static int cam_eeprom_update_module_info(struct cam_eeprom_ctrl_t *e_ctrl)
 			front_sensor_id[12], front_sensor_id[13], front_sensor_id[14], front_sensor_id[15]);
 
 		/* front module id */
-		memcpy(front_module_id, &e_ctrl->cal_data.mapdata[FROM_MODULE_ID_ADDR], FROM_MODULE_ID_SIZE);
+		if (!cam_eeprom_copy_from_map(cal_data, front_module_id,
+				FROM_MODULE_ID_ADDR, FROM_MODULE_ID_SIZE))
+			memset(front_module_id, 0, sizeof(front_module_id));
 		front_module_id[FROM_MODULE_ID_SIZE] = '\0';
 		CAM_INFO(CAM_EEPROM, "front_module_id = %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X",
 			front_module_id[0], front_module_id[1], front_module_id[2], front_module_id[3],
@@ -140,18 +171,26 @@ static int cam_eeprom_update_module_info(struct cam_eeprom_ctrl_t *e_ctrl)
 
 #if !defined(CONFIG_SEC_LYKANLTE_PROJECT)
 		/* front af cal*/
-		front_af_cal_pan = *((uint32_t *)&e_ctrl->cal_data.mapdata[FROM_FRONT_AF_CAL_PAN_ADDR]);
-		front_af_cal_macro = *((uint32_t *)&e_ctrl->cal_data.mapdata[FROM_FRONT_AF_CAL_MACRO_ADDR]);
+		if (!cam_eeprom_copy_from_map(cal_data, &front_af_cal_pan,
+				FROM_FRONT_AF_CAL_PAN_ADDR, sizeof(front_af_cal_pan)))
+			front_af_cal_pan = 0;
+		if (!cam_eeprom_copy_from_map(cal_data, &front_af_cal_macro,
+				FROM_FRONT_AF_CAL_MACRO_ADDR, sizeof(front_af_cal_macro)))
+			front_af_cal_macro = 0;
 		CAM_DBG(CAM_EEPROM, "front_af_cal_pan: %d, front_af_cal_macro: %d",
 			front_af_cal_pan, front_af_cal_macro);
 #endif
 		/* front mtf exif */
-		memcpy(front_mtf_exif, &e_ctrl->cal_data.mapdata[FROM_FRONT_MTF_ADDR], FROM_MTF_SIZE);
+		if (!cam_eeprom_copy_from_map(cal_data, front_mtf_exif,
+				FROM_FRONT_MTF_ADDR, FROM_MTF_SIZE))
+			memset(front_mtf_exif, 0, sizeof(front_mtf_exif));
 		front_mtf_exif[FROM_MTF_SIZE] = '\0';
 		CAM_DBG(CAM_EEPROM, "front mtf exif = %s", front_mtf_exif);
 
 		/* front manufacturer info */
-		memcpy(front_fw_ver, &e_ctrl->cal_data.mapdata[FRONT_MODULE_FW_VERSION], FROM_MODULE_FW_INFO_SIZE);
+		if (!cam_eeprom_copy_from_map(cal_data, front_fw_ver,
+				FRONT_MODULE_FW_VERSION, FROM_MODULE_FW_INFO_SIZE))
+			memset(front_fw_ver, 0, sizeof(front_fw_ver));
 		front_fw_ver[FROM_MODULE_FW_INFO_SIZE] = '\0';
 		CAM_DBG(CAM_EEPROM,
 			"front manufacturer info = %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x",
@@ -173,17 +212,19 @@ static int cam_eeprom_update_module_info(struct cam_eeprom_ctrl_t *e_ctrl)
 			loadfrom = 'E';
 		}
 
-		for(i = 0; i < FROM_MODULE_FW_INFO_SIZE; i ++) {
-			if(!isalnum(e_ctrl->cal_data.mapdata[FRONT_CAL_VERSION_ADDR + i]))
+		for (i = 0; i < FROM_MODULE_FW_INFO_SIZE; i++) {
+			if (!cam_eeprom_in_bounds(cal_data, FRONT_CAL_VERSION_ADDR + i, 1) ||
+					!isalnum(cal_data->mapdata[FRONT_CAL_VERSION_ADDR + i]))
 				cal_ver[i] = ' ';
 			else
-				cal_ver[i] = e_ctrl->cal_data.mapdata[FRONT_CAL_VERSION_ADDR + i];
+				cal_ver[i] = cal_data->mapdata[FRONT_CAL_VERSION_ADDR + i];
 
 			if(!isalnum(front_phone_fw_ver[i]))
 				front_phone_fw_ver[i] = ' ';
 		}
 		sensor_ver[0] = front_sensor_id[8];
-		dll_ver[0] = e_ctrl->cal_data.mapdata[FRONT_DLL_VERSION_ADDR] - '0';
+		if (cam_eeprom_in_bounds(cal_data, FRONT_DLL_VERSION_ADDR, 1))
+			dll_ver[0] = cal_data->mapdata[FRONT_DLL_VERSION_ADDR] - '0';
 
 		sensor_ver[1] = 0;
 		dll_ver[1] = 0;
@@ -213,7 +254,9 @@ static int cam_eeprom_update_module_info(struct cam_eeprom_ctrl_t *e_ctrl)
 #endif
 	} else {
 		/* rear sensor id */
-		memcpy(rear_sensor_id, &e_ctrl->cal_data.mapdata[FROM_REAR_SENSOR_ID_ADDR], FROM_SENSOR_ID_SIZE);
+		if (!cam_eeprom_copy_from_map(cal_data, rear_sensor_id,
+				FROM_REAR_SENSOR_ID_ADDR, FROM_SENSOR_ID_SIZE))
+			memset(rear_sensor_id, 0, sizeof(rear_sensor_id));
 		rear_sensor_id[FROM_SENSOR_ID_SIZE] = '\0';
 		CAM_ERR(CAM_EEPROM,
 			"rear sensor id = %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x",
@@ -224,7 +267,9 @@ static int cam_eeprom_update_module_info(struct cam_eeprom_ctrl_t *e_ctrl)
 
 #if defined(CONFIG_SAMSUNG_MULTI_CAMERA)
 		/* rear2 sensor id */
-		memcpy(rear2_sensor_id, &e_ctrl->cal_data.mapdata[FROM_REAR2_SENSOR_ID_ADDR], FROM_SENSOR_ID_SIZE);
+		if (!cam_eeprom_copy_from_map(cal_data, rear2_sensor_id,
+				FROM_REAR2_SENSOR_ID_ADDR, FROM_SENSOR_ID_SIZE))
+			memset(rear2_sensor_id, 0, sizeof(rear2_sensor_id));
 		rear2_sensor_id[FROM_SENSOR_ID_SIZE] = '\0';
 		CAM_ERR(CAM_EEPROM,
 			"rear2 sensor id = %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x",
@@ -235,7 +280,9 @@ static int cam_eeprom_update_module_info(struct cam_eeprom_ctrl_t *e_ctrl)
 #endif
 
 		/* rear module id */
-		memcpy(rear_module_id, &e_ctrl->cal_data.mapdata[FROM_MODULE_ID_ADDR], FROM_MODULE_ID_SIZE);
+		if (!cam_eeprom_copy_from_map(cal_data, rear_module_id,
+				FROM_MODULE_ID_ADDR, FROM_MODULE_ID_SIZE))
+			memset(rear_module_id, 0, sizeof(rear_module_id));
 		rear_module_id[FROM_MODULE_ID_SIZE] = '\0';
 		CAM_ERR(CAM_EEPROM, "rear_module_id = %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X",
 			rear_module_id[0], rear_module_id[1], rear_module_id[2], rear_module_id[3], rear_module_id[4],
@@ -249,25 +296,31 @@ static int cam_eeprom_update_module_info(struct cam_eeprom_ctrl_t *e_ctrl)
 
 		/*rear af cal*/
 #if  defined(FROM_REAR_AF_CAL_MACRO_ADDR)
-		memcpy(&rear_af_cal[0], &e_ctrl->cal_data.mapdata[FROM_REAR_AF_CAL_MACRO_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear_af_cal[0], FROM_REAR_AF_CAL_MACRO_ADDR, 4);
 #endif
 #if  defined(FROM_REAR_AF_CAL_PAN_ADDR)
-		memcpy(&rear_af_cal[9], &e_ctrl->cal_data.mapdata[FROM_REAR_AF_CAL_PAN_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear_af_cal[9], FROM_REAR_AF_CAL_PAN_ADDR, 4);
 #endif
 		CAM_DBG(CAM_EEPROM, "rear_af_cal[0] macro: %d, rear_af_cal[9] pan: %d", rear_af_cal[0], rear_af_cal[9]);
 
 		/* rear mtf exif */
-		memcpy(rear_mtf_exif, &e_ctrl->cal_data.mapdata[FROM_REAR_MTF_ADDR], FROM_MTF_SIZE);
+		if (!cam_eeprom_copy_from_map(cal_data, rear_mtf_exif,
+				FROM_REAR_MTF_ADDR, FROM_MTF_SIZE))
+			memset(rear_mtf_exif, 0, sizeof(rear_mtf_exif));
 		rear_mtf_exif[FROM_MTF_SIZE] = '\0';
 		CAM_DBG(CAM_EEPROM, "rear mtf exif = %s", rear_mtf_exif);
 
 		/* rear mtf2 exif */
-		memcpy(rear_mtf2_exif, &e_ctrl->cal_data.mapdata[FROM_REAR_MTF2_ADDR], FROM_MTF_SIZE);
+		if (!cam_eeprom_copy_from_map(cal_data, rear_mtf2_exif,
+				FROM_REAR_MTF2_ADDR, FROM_MTF_SIZE))
+			memset(rear_mtf2_exif, 0, sizeof(rear_mtf2_exif));
 		rear_mtf2_exif[FROM_MTF_SIZE] = '\0';
 		CAM_DBG(CAM_EEPROM, "rear mtf2 exif = %s", rear_mtf2_exif);
 
 		/* rear manufacturer info */
-		memcpy(rear_fw_ver, &e_ctrl->cal_data.mapdata[REAR_MODULE_FW_VERSION], FROM_MODULE_FW_INFO_SIZE);
+		if (!cam_eeprom_copy_from_map(cal_data, rear_fw_ver,
+				REAR_MODULE_FW_VERSION, FROM_MODULE_FW_INFO_SIZE))
+			memset(rear_fw_ver, 0, sizeof(rear_fw_ver));
 		rear_fw_ver[FROM_MODULE_FW_INFO_SIZE] = '\0';
 		CAM_DBG(CAM_EEPROM,
 			"rear manufacturer info = %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x",
@@ -303,20 +356,23 @@ static int cam_eeprom_update_module_info(struct cam_eeprom_ctrl_t *e_ctrl)
 			loadfrom = 'E';
 		}
 
-		for(i = 0; i < FROM_MODULE_FW_INFO_SIZE; i ++) {
-			if(!isalnum(e_ctrl->cal_data.mapdata[REAR_CAL_VERSION_ADDR + i]))
+		for (i = 0; i < FROM_MODULE_FW_INFO_SIZE; i++) {
+			if (!cam_eeprom_in_bounds(cal_data, REAR_CAL_VERSION_ADDR + i, 1) ||
+					!isalnum(cal_data->mapdata[REAR_CAL_VERSION_ADDR + i]))
 				cal_ver[i] = ' ';
 			else
-				cal_ver[i] = e_ctrl->cal_data.mapdata[REAR_CAL_VERSION_ADDR + i];
+				cal_ver[i] = cal_data->mapdata[REAR_CAL_VERSION_ADDR + i];
 
 			if(!isalnum(rear_phone_fw_ver[i]))
 				rear_phone_fw_ver[i] = ' ';
 		}
 		sensor_ver[0] = rear_sensor_id[8];
-		dll_ver[0] = e_ctrl->cal_data.mapdata[REAR_DLL_VERSION_ADDR] - '0';
+		if (cam_eeprom_in_bounds(cal_data, REAR_DLL_VERSION_ADDR, 1))
+			dll_ver[0] = cal_data->mapdata[REAR_DLL_VERSION_ADDR] - '0';
 #if defined(CONFIG_SAMSUNG_MULTI_CAMERA)
 		sensor_ver[1] = rear2_sensor_id[8];
-		dll_ver[1] = e_ctrl->cal_data.mapdata[REAR2_DLL_VERSION_ADDR] - '0';
+		if (cam_eeprom_in_bounds(cal_data, REAR2_DLL_VERSION_ADDR, 1))
+			dll_ver[1] = cal_data->mapdata[REAR2_DLL_VERSION_ADDR] - '0';
 #else
 		sensor_ver[1] = 0;
 		dll_ver[1] = 0;
@@ -350,7 +406,9 @@ static int cam_eeprom_update_module_info(struct cam_eeprom_ctrl_t *e_ctrl)
 
 #if defined(CONFIG_SAMSUNG_MULTI_CAMERA)
 		/* rear2 manufacturer info */
-		memcpy(rear2_fw_ver, &e_ctrl->cal_data.mapdata[REAR2_MODULE_FW_VERSION], FROM_MODULE_FW_INFO_SIZE);
+		if (!cam_eeprom_copy_from_map(cal_data, rear2_fw_ver,
+				REAR2_MODULE_FW_VERSION, FROM_MODULE_FW_INFO_SIZE))
+			memset(rear2_fw_ver, 0, sizeof(rear2_fw_ver));
 		rear2_fw_ver[FROM_MODULE_FW_INFO_SIZE] = '\0';
 
 		/* update EEPROM fw version on sysfs */
@@ -368,25 +426,29 @@ static int cam_eeprom_update_module_info(struct cam_eeprom_ctrl_t *e_ctrl)
 
 #if defined(CONFIG_SAMSUNG_MULTI_CAMERA)
 		/* rear2 mtf exif */
-		memcpy(rear2_mtf_exif, &e_ctrl->cal_data.mapdata[FROM_REAR2_MTF_ADDR], FROM_MTF_SIZE);
+		if (!cam_eeprom_copy_from_map(cal_data, rear2_mtf_exif,
+				FROM_REAR2_MTF_ADDR, FROM_MTF_SIZE))
+			memset(rear2_mtf_exif, 0, sizeof(rear2_mtf_exif));
 		rear2_mtf_exif[FROM_MTF_SIZE] = '\0';
 		CAM_DBG(CAM_EEPROM, "rear2 mtf exif = %s", rear2_mtf_exif);
 
 		/* rear dual cal */
-		memcpy(rear_dual_cal, &e_ctrl->cal_data.mapdata[FROM_REAR_DUAL_CAL_ADDR], FROM_REAR_DUAL_CAL_SIZE);
+		if (!cam_eeprom_copy_from_map(cal_data, rear_dual_cal,
+				FROM_REAR_DUAL_CAL_ADDR, FROM_REAR_DUAL_CAL_SIZE))
+			memset(rear_dual_cal, 0, sizeof(rear_dual_cal));
 		rear_dual_cal[FROM_REAR_DUAL_CAL_SIZE] = '\0';
 		CAM_DBG(CAM_EEPROM, "rear dual cal = %s", rear_dual_cal);
 
 		/* rear2 tilt */
-		memcpy(&rear2_dual_tilt_x, &e_ctrl->cal_data.mapdata[FROM_REAR2_DUAL_TILT_X], 4);
-		memcpy(&rear2_dual_tilt_y, &e_ctrl->cal_data.mapdata[FROM_REAR2_DUAL_TILT_Y], 4);
-		memcpy(&rear2_dual_tilt_z, &e_ctrl->cal_data.mapdata[FROM_REAR2_DUAL_TILT_Z], 4);
-		memcpy(&rear2_dual_tilt_sx, &e_ctrl->cal_data.mapdata[FROM_REAR2_DUAL_TILT_SX], 4);
-		memcpy(&rear2_dual_tilt_sy, &e_ctrl->cal_data.mapdata[FROM_REAR2_DUAL_TILT_SY], 4);
-		memcpy(&rear2_dual_tilt_range, &e_ctrl->cal_data.mapdata[FROM_REAR2_DUAL_TILT_RANGE], 4);
-		memcpy(&rear2_dual_tilt_max_err, &e_ctrl->cal_data.mapdata[FROM_REAR2_DUAL_TILT_MAX_ERR], 4);
-		memcpy(&rear2_dual_tilt_avg_err, &e_ctrl->cal_data.mapdata[FROM_REAR2_DUAL_TILT_AVG_ERR], 4);
-		memcpy(&rear2_dual_tilt_dll_ver, &e_ctrl->cal_data.mapdata[FROM_REAR2_DUAL_TILT_DLL_VERSION], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_dual_tilt_x, FROM_REAR2_DUAL_TILT_X, 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_dual_tilt_y, FROM_REAR2_DUAL_TILT_Y, 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_dual_tilt_z, FROM_REAR2_DUAL_TILT_Z, 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_dual_tilt_sx, FROM_REAR2_DUAL_TILT_SX, 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_dual_tilt_sy, FROM_REAR2_DUAL_TILT_SY, 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_dual_tilt_range, FROM_REAR2_DUAL_TILT_RANGE, 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_dual_tilt_max_err, FROM_REAR2_DUAL_TILT_MAX_ERR, 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_dual_tilt_avg_err, FROM_REAR2_DUAL_TILT_AVG_ERR, 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_dual_tilt_dll_ver, FROM_REAR2_DUAL_TILT_DLL_VERSION, 4);
 		CAM_DBG(CAM_EEPROM,
 			"rear dual tilt x = %d, y = %d, z = %d, sx = %d, sy = %d, range = %d, max_err = %d, avg_err = %d, dll_ver = %d",
 			rear2_dual_tilt_x, rear2_dual_tilt_y, rear2_dual_tilt_z, rear2_dual_tilt_sx,
@@ -396,134 +458,151 @@ static int cam_eeprom_update_module_info(struct cam_eeprom_ctrl_t *e_ctrl)
 		CAM_DBG(CAM_EEPROM, "rear_af_cal == TEST ");
 		/*rear af cal*/
 #if  defined(FROM_REAR_AF_CAL_MACRO_ADDR)
-		memcpy(&rear_af_cal[0], &e_ctrl->cal_data.mapdata[FROM_REAR_AF_CAL_MACRO_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear_af_cal[0], FROM_REAR_AF_CAL_MACRO_ADDR, 4);
 #endif
 #if  defined(FROM_REAR_AF_CAL_D10_ADDR)
-		memcpy(&rear_af_cal[1], &e_ctrl->cal_data.mapdata[FROM_REAR_AF_CAL_D10_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear_af_cal[1], FROM_REAR_AF_CAL_D10_ADDR, 4);
 #endif
 #if  defined(FROM_REAR_AF_CAL_D20_ADDR)
-		memcpy(&rear_af_cal[2], &e_ctrl->cal_data.mapdata[FROM_REAR_AF_CAL_D20_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear_af_cal[2], FROM_REAR_AF_CAL_D20_ADDR, 4);
 #endif
 #if  defined(FROM_REAR_AF_CAL_D30_ADDR)
-		memcpy(&rear_af_cal[3], &e_ctrl->cal_data.mapdata[FROM_REAR_AF_CAL_D30_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear_af_cal[3], FROM_REAR_AF_CAL_D30_ADDR, 4);
 #endif
 #if  defined(FROM_REAR_AF_CAL_D40_ADDR)
-		memcpy(&rear_af_cal[4], &e_ctrl->cal_data.mapdata[FROM_REAR_AF_CAL_D40_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear_af_cal[4], FROM_REAR_AF_CAL_D40_ADDR, 4);
 #endif
 #if  defined(FROM_REAR_AF_CAL_D50_ADDR)
-		memcpy(&rear_af_cal[5], &e_ctrl->cal_data.mapdata[FROM_REAR_AF_CAL_D50_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear_af_cal[5], FROM_REAR_AF_CAL_D50_ADDR, 4);
 #endif
 #if  defined(FROM_REAR_AF_CAL_D60_ADDR)
-		memcpy(&rear_af_cal[6], &e_ctrl->cal_data.mapdata[FROM_REAR_AF_CAL_D60_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear_af_cal[6], FROM_REAR_AF_CAL_D60_ADDR, 4);
 #endif
 #if  defined(FROM_REAR_AF_CAL_D70_ADDR)
-		memcpy(&rear_af_cal[7], &e_ctrl->cal_data.mapdata[FROM_REAR_AF_CAL_D70_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear_af_cal[7], FROM_REAR_AF_CAL_D70_ADDR, 4);
 #endif
 #if  defined(FROM_REAR_AF_CAL_D80_ADDR)
-		memcpy(&rear_af_cal[8], &e_ctrl->cal_data.mapdata[FROM_REAR_AF_CAL_D80_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear_af_cal[8], FROM_REAR_AF_CAL_D80_ADDR, 4);
 #endif
 #if  defined(FROM_REAR_AF_CAL_PAN_ADDR)
-		memcpy(&rear_af_cal[9], &e_ctrl->cal_data.mapdata[FROM_REAR_AF_CAL_PAN_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear_af_cal[9], FROM_REAR_AF_CAL_PAN_ADDR, 4);
 #endif
 
 		/*rear2 af cal*/
 #if  defined(FROM_REAR2_AF_CAL_MACRO_ADDR)
-		memcpy(&rear2_af_cal[0], &e_ctrl->cal_data.mapdata[FROM_REAR2_AF_CAL_MACRO_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_af_cal[0], FROM_REAR2_AF_CAL_MACRO_ADDR, 4);
 #endif
 #if  defined(FROM_REAR2_AF_CAL_D10_ADDR)
-		memcpy(&rear2_af_cal[1], &e_ctrl->cal_data.mapdata[FROM_REAR2_AF_CAL_D10_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_af_cal[1], FROM_REAR2_AF_CAL_D10_ADDR, 4);
 #endif
 #if  defined(FROM_REAR2_AF_CAL_D20_ADDR)
-		memcpy(&rear2_af_cal[2], &e_ctrl->cal_data.mapdata[FROM_REAR2_AF_CAL_D20_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_af_cal[2], FROM_REAR2_AF_CAL_D20_ADDR, 4);
 #endif
 #if  defined(FROM_REAR2_AF_CAL_D30_ADDR)
-		memcpy(&rear2_af_cal[3], &e_ctrl->cal_data.mapdata[FROM_REAR2_AF_CAL_D30_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_af_cal[3], FROM_REAR2_AF_CAL_D30_ADDR, 4);
 #endif
 #if  defined(FROM_REAR2_AF_CAL_D40_ADDR)
-		memcpy(&rear2_af_cal[4], &e_ctrl->cal_data.mapdata[FROM_REAR2_AF_CAL_D40_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_af_cal[4], FROM_REAR2_AF_CAL_D40_ADDR, 4);
 #endif
 #if  defined(FROM_REAR2_AF_CAL_D50_ADDR)
-		memcpy(&rear2_af_cal[5], &e_ctrl->cal_data.mapdata[FROM_REAR2_AF_CAL_D50_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_af_cal[5], FROM_REAR2_AF_CAL_D50_ADDR, 4);
 #endif
 #if  defined(FROM_REAR2_AF_CAL_D60_ADDR)
-		memcpy(&rear2_af_cal[6], &e_ctrl->cal_data.mapdata[FROM_REAR2_AF_CAL_D60_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_af_cal[6], FROM_REAR2_AF_CAL_D60_ADDR, 4);
 #endif
 #if  defined(FROM_REAR2_AF_CAL_D70_ADDR)
-		memcpy(&rear2_af_cal[7], &e_ctrl->cal_data.mapdata[FROM_REAR2_AF_CAL_D70_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_af_cal[7], FROM_REAR2_AF_CAL_D70_ADDR, 4);
 #endif
 #if  defined(FROM_REAR2_AF_CAL_D80_ADDR)
-		memcpy(&rear2_af_cal[8], &e_ctrl->cal_data.mapdata[FROM_REAR2_AF_CAL_D80_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_af_cal[8], FROM_REAR2_AF_CAL_D80_ADDR, 4);
 #endif
 #if  defined(FROM_REAR2_AF_CAL_PAN_ADDR)
-		memcpy(&rear2_af_cal[9], &e_ctrl->cal_data.mapdata[FROM_REAR2_AF_CAL_PAN_ADDR], 4);
+		cam_eeprom_copy_from_map(cal_data, &rear2_af_cal[9], FROM_REAR2_AF_CAL_PAN_ADDR, 4);
 #endif
 #endif
 
 		memset(rear_paf_cal_data_mid, 0, sizeof(rear_paf_cal_data_mid));
-		for (i = 0; i < FROM_PAF_OFFSET_MID_SIZE / 8 - 1; i++) {
-			sprintf(tempbuf, "%d,", *((s16 *)&e_ctrl->cal_data.mapdata[FROM_PAF_OFFSET_MID_ADDR + 8 * i]));
+		if (cam_eeprom_in_bounds(cal_data, FROM_PAF_OFFSET_MID_ADDR, FROM_PAF_OFFSET_MID_SIZE)) {
+			for (i = 0; i < FROM_PAF_OFFSET_MID_SIZE / 8 - 1; i++) {
+				sprintf(tempbuf, "%d,", *((s16 *)&cal_data->mapdata[FROM_PAF_OFFSET_MID_ADDR + 8 * i]));
+				strncat(rear_paf_cal_data_mid, tempbuf, strlen(tempbuf));
+				memset(tempbuf, 0, strlen(tempbuf));
+			}
+			sprintf(tempbuf, "%d", *((s16 *)&cal_data->mapdata[FROM_PAF_OFFSET_MID_ADDR + 8 * i]));
 			strncat(rear_paf_cal_data_mid, tempbuf, strlen(tempbuf));
-			memset(tempbuf, 0, strlen(tempbuf));
+			strncat(rear_paf_cal_data_mid, "\n", strlen("\n"));
 		}
-		sprintf(tempbuf, "%d", *((s16 *)&e_ctrl->cal_data.mapdata[FROM_PAF_OFFSET_MID_ADDR + 8 * i]));
-		strncat(rear_paf_cal_data_mid, tempbuf, strlen(tempbuf));
-		strncat(rear_paf_cal_data_mid, "\n", strlen("\n"));
 		CAM_DBG(CAM_EEPROM, "rear_paf_cal_data_mid = %s", rear_paf_cal_data_mid);
 
 		memset(rear_paf_cal_data_far, 0, sizeof(rear_paf_cal_data_far));
-		for (i = 0; i < FROM_PAF_OFFSET_FAR_SIZE / 2 - 1; i++) {
-			sprintf(tempbuf, "%d,", *((s16 *)&e_ctrl->cal_data.mapdata[FROM_PAF_OFFSET_FAR_ADDR + 2 * i]));
+		if (cam_eeprom_in_bounds(cal_data, FROM_PAF_OFFSET_FAR_ADDR, FROM_PAF_OFFSET_FAR_SIZE)) {
+			for (i = 0; i < FROM_PAF_OFFSET_FAR_SIZE / 2 - 1; i++) {
+				sprintf(tempbuf, "%d,", *((s16 *)&cal_data->mapdata[FROM_PAF_OFFSET_FAR_ADDR + 2 * i]));
+				strncat(rear_paf_cal_data_far, tempbuf, strlen(tempbuf));
+				memset(tempbuf, 0, strlen(tempbuf));
+			}
+			sprintf(tempbuf, "%d", *((s16 *)&cal_data->mapdata[FROM_PAF_OFFSET_FAR_ADDR + 2 * i]));
 			strncat(rear_paf_cal_data_far, tempbuf, strlen(tempbuf));
-			memset(tempbuf, 0, strlen(tempbuf));
+			strncat(rear_paf_cal_data_far, "\n", strlen("\n"));
 		}
-		sprintf(tempbuf, "%d", *((s16 *)&e_ctrl->cal_data.mapdata[FROM_PAF_OFFSET_FAR_ADDR + 2 * i]));
-		strncat(rear_paf_cal_data_far, tempbuf, strlen(tempbuf));
-		strncat(rear_paf_cal_data_far, "\n", strlen("\n"));
 		CAM_DBG(CAM_EEPROM, "rear_paf_cal_data_far = %s", rear_paf_cal_data_far);
 
 		memset(rear_f2_paf_cal_data_mid, 0, sizeof(rear_f2_paf_cal_data_mid));
-		for (i = 0; i < FROM_PAF_OFFSET_MID_SIZE / 8 - 1; i++) {
-			sprintf(tempbuf, "%d,", *((s16 *)&e_ctrl->cal_data.mapdata[FROM_F2_PAF_OFFSET_MID_ADDR + 8 * i]));
+		if (cam_eeprom_in_bounds(cal_data, FROM_F2_PAF_OFFSET_MID_ADDR, FROM_F2_PAF_OFFSET_MID_SIZE)) {
+			for (i = 0; i < FROM_PAF_OFFSET_MID_SIZE / 8 - 1; i++) {
+				sprintf(tempbuf, "%d,", *((s16 *)&cal_data->mapdata[FROM_F2_PAF_OFFSET_MID_ADDR + 8 * i]));
+				strncat(rear_f2_paf_cal_data_mid, tempbuf, strlen(tempbuf));
+				memset(tempbuf, 0, strlen(tempbuf));
+			}
+			sprintf(tempbuf, "%d", *((s16 *)&cal_data->mapdata[FROM_F2_PAF_OFFSET_MID_ADDR + 8 * i]));
 			strncat(rear_f2_paf_cal_data_mid, tempbuf, strlen(tempbuf));
-			memset(tempbuf, 0, strlen(tempbuf));
+			strncat(rear_f2_paf_cal_data_mid, "\n", strlen("\n"));
 		}
-		sprintf(tempbuf, "%d", *((s16 *)&e_ctrl->cal_data.mapdata[FROM_F2_PAF_OFFSET_MID_ADDR + 8 * i]));
-		strncat(rear_f2_paf_cal_data_mid, tempbuf, strlen(tempbuf));
-		strncat(rear_f2_paf_cal_data_mid, "\n", strlen("\n"));
 		CAM_DBG(CAM_EEPROM, "rear_f2_paf_cal_data_mid = %s", rear_f2_paf_cal_data_mid);
 
 		memset(rear_f2_paf_cal_data_far, 0, sizeof(rear_f2_paf_cal_data_far));
-		for (i = 0; i < FROM_PAF_OFFSET_FAR_SIZE / 2 - 1; i++) {
-			sprintf(tempbuf, "%d,", *((s16 *)&e_ctrl->cal_data.mapdata[FROM_F2_PAF_OFFSET_FAR_ADDR + 2 * i]));
+		if (cam_eeprom_in_bounds(cal_data, FROM_F2_PAF_OFFSET_FAR_ADDR, FROM_F2_PAF_OFFSET_FAR_SIZE)) {
+			for (i = 0; i < FROM_PAF_OFFSET_FAR_SIZE / 2 - 1; i++) {
+				sprintf(tempbuf, "%d,", *((s16 *)&cal_data->mapdata[FROM_F2_PAF_OFFSET_FAR_ADDR + 2 * i]));
+				strncat(rear_f2_paf_cal_data_far, tempbuf, strlen(tempbuf));
+				memset(tempbuf, 0, strlen(tempbuf));
+			}
+			sprintf(tempbuf, "%d", *((s16 *)&cal_data->mapdata[FROM_F2_PAF_OFFSET_FAR_ADDR + 2 * i]));
 			strncat(rear_f2_paf_cal_data_far, tempbuf, strlen(tempbuf));
-			memset(tempbuf, 0, strlen(tempbuf));
+			strncat(rear_f2_paf_cal_data_far, "\n", strlen("\n"));
 		}
-		sprintf(tempbuf, "%d", *((s16 *)&e_ctrl->cal_data.mapdata[FROM_F2_PAF_OFFSET_FAR_ADDR + 2 * i]));
-		strncat(rear_f2_paf_cal_data_far, tempbuf, strlen(tempbuf));
-		strncat(rear_f2_paf_cal_data_far, "\n", strlen("\n"));
 		CAM_DBG(CAM_EEPROM, "rear_f2_paf_cal_data_far = %s", rear_f2_paf_cal_data_far);
 
 		memset(data, 0, sizeof(data));
-		memcpy(data, &e_ctrl->cal_data.mapdata[FROM_PAF_CAL_DATA_START_ADDR + FROM_PAF_CAL_ERR_CHECK_OFFSET], 4);
-		paf_err_data_result = *data | ( *(data + 1) << 8) | ( *(data + 2) << 16) | (*(data + 3) << 24);
+		if (cam_eeprom_copy_from_map(cal_data, data,
+				FROM_PAF_CAL_DATA_START_ADDR + FROM_PAF_CAL_ERR_CHECK_OFFSET, 4))
+			paf_err_data_result = *data | (*(data + 1) << 8) | (*(data + 2) << 16) | (*(data + 3) << 24);
+		else
+			paf_err_data_result = 0;
 
 		memset(data, 0, sizeof(data));
-		memcpy(data, &e_ctrl->cal_data.mapdata[FROM_F2_PAF_CAL_DATA_START_ADDR + FROM_PAF_CAL_ERR_CHECK_OFFSET], 4);
-		f2_paf_err_data_result = *data | ( *(data + 1) << 8) | ( *(data + 2) << 16) | (*(data + 3) << 24);
+		if (cam_eeprom_copy_from_map(cal_data, data,
+				FROM_F2_PAF_CAL_DATA_START_ADDR + FROM_PAF_CAL_ERR_CHECK_OFFSET, 4))
+			f2_paf_err_data_result = *data | (*(data + 1) << 8) | (*(data + 2) << 16) | (*(data + 3) << 24);
+		else
+			f2_paf_err_data_result = 0;
 
 #if defined(CONFIG_SAMSUNG_OIS_MCU_STM32)
 		if(0 == e_ctrl->soc_info.index && e_ctrl->cal_data.num_map > 1){
 		    CAM_DBG(CAM_EEPROM, "extract ois cal data cal_data.num_map=%d", e_ctrl->cal_data.num_map);
 		    memset(ois_wide_data, 0, sizeof(ois_wide_data));
-		    memcpy(ois_wide_data, &e_ctrl->cal_data.mapdata[WIDE_OIS_XYGG_START_ADDR], DUAL_OIS_CAL_DATA_SIZE);
+		    cam_eeprom_copy_from_map(cal_data, ois_wide_data,
+			    WIDE_OIS_XYGG_START_ADDR, DUAL_OIS_CAL_DATA_SIZE);
                     ois_wide_data[DUAL_OIS_CAL_DATA_SIZE] = '\0';
 
 		    memset(ois_tele_data, 0, sizeof(ois_tele_data));
-		    memcpy(ois_tele_data, &e_ctrl->cal_data.mapdata[TELE_OIS_XYGG_START_ADDR], DUAL_OIS_CAL_DATA_SIZE);
+		    cam_eeprom_copy_from_map(cal_data, ois_tele_data,
+			    TELE_OIS_XYGG_START_ADDR, DUAL_OIS_CAL_DATA_SIZE);
                     ois_tele_data[DUAL_OIS_CAL_DATA_SIZE] = '\0';
 
 		    memset(ois_center_shift, 0, sizeof(ois_center_shift));
-		    memcpy(ois_center_shift, &e_ctrl->cal_data.mapdata[DUAL_OIS_CENTER_SHIFT_START_ADDR], DUAL_OIS_CAL_DATA_SIZE);
+		    cam_eeprom_copy_from_map(cal_data, ois_center_shift,
+			    DUAL_OIS_CENTER_SHIFT_START_ADDR, DUAL_OIS_CAL_DATA_SIZE);
                     ois_center_shift[DUAL_OIS_CAL_DATA_SIZE] = '\0';
 		}
 #endif
@@ -807,14 +886,14 @@ static int cam_eeprom_verify_sum(const char *mem, uint32_t size, uint32_t sum, u
 static uint32_t cam_eeprom_match_crc(struct cam_eeprom_memory_block_t *data, uint32_t subdev_id)
 {
 	int j, rc;
-	uint32_t *sum;
+	uint32_t sum = 0;
 	uint32_t ret = 0;
 	uint8_t *memptr, *memptr_crc;
 	struct cam_eeprom_memory_map_t *map;
 
-	if (!data) {
+	if (!data || !data->mapdata || !data->map || !data->num_data) {
 		CAM_ERR(CAM_EEPROM, "data is NULL");
-		return -EINVAL;
+		return 0;
 	}
 	map = data->map;
 
@@ -822,10 +901,10 @@ static uint32_t cam_eeprom_match_crc(struct cam_eeprom_memory_block_t *data, uin
 {
 	uint8_t map_ver = 0;
 
-	if (subdev_id == 1) // Front cam
-		map_ver = data->mapdata[FRONT_CAM_MAP_VERSION_ADDR];
+	if (subdev_id == 1)
+		cam_eeprom_copy_from_map(data, &map_ver, FRONT_CAM_MAP_VERSION_ADDR, sizeof(map_ver));
 	else
-		map_ver = data->mapdata[REAR_CAM_MAP_VERSION_ADDR];
+		cam_eeprom_copy_from_map(data, &map_ver, REAR_CAM_MAP_VERSION_ADDR, sizeof(map_ver));
 
 	if(!isalnum(map_ver))
 		CAM_INFO(CAM_EEPROM, "map subdev_id = %d, version = 0x%x", subdev_id, map_ver);
@@ -838,9 +917,6 @@ static uint32_t cam_eeprom_match_crc(struct cam_eeprom_memory_block_t *data, uin
 	//  from idx 1, start to compare CRC checksum
 	//  (1: CRC area for header, 2: CRC value)
 	for (j = 1; j + 1 < data->num_map; j += 2) {
-		memptr = data->mapdata + map[j].mem.addr;
-		memptr_crc = data->mapdata + map[j+1].mem.addr;
-
 		/* empty table or no checksum */
 		if (!map[j].mem.valid_size || !map[j+1].mem.valid_size)
 			continue;
@@ -849,8 +925,18 @@ static uint32_t cam_eeprom_match_crc(struct cam_eeprom_memory_block_t *data, uin
 			CAM_ERR(CAM_EEPROM, "[%d : size 0x%X] malformatted data mapping", j+1, map[j+1].mem.valid_size);
 			return -EINVAL;
 		}
-		sum = (uint32_t *) (memptr_crc + map[j+1].mem.valid_size - sizeof(uint32_t));
-		rc = cam_eeprom_verify_sum(memptr, map[j].mem.valid_size, *sum, 0);
+
+		if (!cam_eeprom_in_bounds(data, map[j].mem.addr, map[j].mem.valid_size) ||
+				!cam_eeprom_in_bounds(data, map[j+1].mem.addr, map[j+1].mem.valid_size)) {
+			CAM_ERR(CAM_EEPROM, "[%d : addr 0x%X size 0x%X] out of bounds (num_data=0x%X)",
+				j, map[j].mem.addr, map[j].mem.valid_size, data->num_data);
+			continue;
+		}
+
+		memptr = data->mapdata + map[j].mem.addr;
+		memptr_crc = data->mapdata + map[j+1].mem.addr;
+		memcpy(&sum, memptr_crc + map[j+1].mem.valid_size - sizeof(uint32_t), sizeof(sum));
+		rc = cam_eeprom_verify_sum(memptr, map[j].mem.valid_size, sum, 0);
 
 		if (!rc)
 			ret |= 1 << (j/2);
@@ -858,29 +944,32 @@ static uint32_t cam_eeprom_match_crc(struct cam_eeprom_memory_block_t *data, uin
 
 	//  if PAF cal data has error (even though CRC is correct),
 	//  set crc value of PAF cal data to 0.
-	if(subdev_id != 1 && data->mapdata[REAR_MODULE_FW_VERSION+10] == 'M')
-	{
+	if (subdev_id != 1 &&
+			cam_eeprom_in_bounds(data, REAR_MODULE_FW_VERSION + 10, 1) &&
+			data->mapdata[REAR_MODULE_FW_VERSION + 10] == 'M') {
 		uint32_t PAF_err = 0;
 		uint32_t PAF_bit = 0;
 
-		PAF_err = *((uint32_t *)(&data->mapdata[FROM_PAF_CAL_DATA_START_ADDR + 0x14]));
-		if(PAF_err != 0)
-		{
-			PAF_bit |= 0x08;	//	refer to the start addr of PAF cal data at the calibration map
+		if (cam_eeprom_copy_from_map(data, &PAF_err,
+				FROM_PAF_CAL_DATA_START_ADDR + 0x14, sizeof(PAF_err)) &&
+				PAF_err != 0) {
+			PAF_bit |= 0x08;
 			CAM_ERR(CAM_EEPROM, "Wide1 PAF_err = 0x%08X, Wide1 PAF_bit = 0x%08X", PAF_err, PAF_bit);
 		}
 
-		PAF_err = *((uint32_t *)(&data->mapdata[FROM_F2_PAF_CAL_DATA_START_ADDR + 0x14]));
-		if(PAF_err != 0)
-		{
+		PAF_err = 0;
+		if (cam_eeprom_copy_from_map(data, &PAF_err,
+				FROM_F2_PAF_CAL_DATA_START_ADDR + 0x14, sizeof(PAF_err)) &&
+				PAF_err != 0) {
 			PAF_bit |= 0x20;
 			CAM_ERR(CAM_EEPROM, "Wide2 PAF_err = 0x%08X, Wide2 PAF_bit = 0x%08X", PAF_err, PAF_bit);
 		}
 
 #if defined(CONFIG_SAMSUNG_MULTI_CAMERA)
-		PAF_err = *((uint32_t *)(&data->mapdata[FROM_REAR2_PAF_CAL_DATA_START_ADDR + 0x14]));
-		if(PAF_err != 0)
-		{
+		PAF_err = 0;
+		if (cam_eeprom_copy_from_map(data, &PAF_err,
+				FROM_REAR2_PAF_CAL_DATA_START_ADDR + 0x14, sizeof(PAF_err)) &&
+				PAF_err != 0) {
 			PAF_bit |= 0x8000;
 			CAM_ERR(CAM_EEPROM, "Tele PAF_err = 0x%08X, Tele PAF_bit = 0x%08X", PAF_err, PAF_bit);
 		}
@@ -983,6 +1072,14 @@ static int cam_eeprom_read_memory(struct cam_eeprom_ctrl_t *e_ctrl,
 		}
 
 		if (emap[j].mem.valid_size) {
+			if (!cam_eeprom_in_bounds(block, emap[j].mem.addr,
+					emap[j].mem.valid_size)) {
+				CAM_ERR(CAM_EEPROM,
+					"out of bounds read entry [%d]: addr=0x%X size=0x%X num_data=0x%X",
+					j, emap[j].mem.addr,
+					emap[j].mem.valid_size, block->num_data);
+				return -EINVAL;
+			}
 			addr = emap[j].mem.addr;
 			memptr = block->mapdata + addr;
 
@@ -1946,18 +2043,13 @@ static int32_t cam_eeprom_get_cal_data(struct cam_eeprom_ctrl_t *e_ctrl,
 				(void *)buf_addr, buf_size);
 
 			read_buffer = (uint8_t *)buf_addr;
-			if (!read_buffer) {
-				CAM_ERR(CAM_EEPROM,
-					"invalid buffer to copy data");
-				return -EINVAL;
-			}
-			read_buffer += io_cfg->offsets[0];
-
-			if (buf_size < e_ctrl->cal_data.num_data) {
+			if (!read_buffer || io_cfg->offsets[0] > buf_size ||
+					buf_size - io_cfg->offsets[0] < e_ctrl->cal_data.num_data) {
 				CAM_ERR(CAM_EEPROM,
 					"failed to copy, Invalid size");
 				return -EINVAL;
 			}
+			read_buffer += io_cfg->offsets[0];
 
 			CAM_DBG(CAM_EEPROM, "copy the data, len:%d",
 				e_ctrl->cal_data.num_data);
@@ -1992,6 +2084,8 @@ static int32_t cam_eeprom_get_phone_ver(struct cam_eeprom_ctrl_t *e_ctrl,
 
 	int                   nVer = 0;
 	uint8_t               *pBuf = NULL;
+	size_t                entry_size = HW_INFO_MAX_SIZE + SW_INFO_MAX_SIZE +
+					   (VENDOR_INFO_MAX_SIZE - 1) + PROCESS_INFO_MAX_SIZE;
 
 	char                  tmp_hw_info[HW_INFO_MAX_SIZE] = HW_INFO;
 	char                  tmp_sw_info[SW_INFO_MAX_SIZE] = SW_INFO;
@@ -2014,16 +2108,18 @@ static int32_t cam_eeprom_get_phone_ver(struct cam_eeprom_ctrl_t *e_ctrl,
 				(void *)buf_addr, buf_size);
 
 			read_buffer = (uint8_t *)buf_addr;
-			if (!read_buffer) {
+			if (!read_buffer || io_cfg->offsets[0] > buf_size ||
+					buf_size - io_cfg->offsets[0] < e_ctrl->cal_data.num_data) {
 				CAM_ERR(CAM_EEPROM,
-					"invalid buffer to copy data");
+					"failed to copy, Invalid size");
 				return -EINVAL;
 			}
 			read_buffer += io_cfg->offsets[0];
 
-			if (buf_size < e_ctrl->cal_data.num_data) {
+			if (e_ctrl->cal_data.num_data < 2 * sizeof(int)) {
 				CAM_ERR(CAM_EEPROM,
-					"failed to copy, Invalid size");
+					"invalid cal_data size: %d",
+					e_ctrl->cal_data.num_data);
 				return -EINVAL;
 			}
 
@@ -2037,20 +2133,29 @@ static int32_t cam_eeprom_get_phone_ver(struct cam_eeprom_ctrl_t *e_ctrl,
 			memcpy(&board_rev, pBuf, sizeof(int));
 			pBuf += sizeof(int);
 
-			memcpy(hw_phone_info, &e_ctrl->cal_data.mapdata[REAR_MODULE_FW_VERSION],
-				HW_INFO_MAX_SIZE);
+			if (nVer < 0 || (size_t)nVer >
+					(e_ctrl->cal_data.num_data - 2 * sizeof(int)) / entry_size) {
+				CAM_ERR(CAM_EEPROM, "invalid nVer %d", nVer);
+				return -EINVAL;
+			}
+
+			if (!cam_eeprom_copy_from_map(&e_ctrl->cal_data, hw_phone_info,
+					REAR_MODULE_FW_VERSION, HW_INFO_MAX_SIZE))
+				memset(hw_phone_info, 0, sizeof(hw_phone_info));
 			hw_phone_info[HW_INFO_MAX_SIZE-1] = '\0';
 
 			CAM_DBG(CAM_EEPROM, "hw_phone_info: %s", hw_phone_info);
 
 			for (i = 0; i < nVer; i++) {
 				memcpy(tmp_hw_info, pBuf, HW_INFO_MAX_SIZE);
+				tmp_hw_info[HW_INFO_MAX_SIZE-1] = '\0';
 				pBuf += HW_INFO_MAX_SIZE;
 
 				memcpy(tmp_sw_info, pBuf, SW_INFO_MAX_SIZE);
+				tmp_sw_info[SW_INFO_MAX_SIZE-1] = '\0';
 				pBuf += SW_INFO_MAX_SIZE;
 
-				memcpy(tmp_vendor_info, pBuf, VENDOR_INFO_MAX_SIZE);
+				memcpy(tmp_vendor_info, pBuf, VENDOR_INFO_MAX_SIZE-1);
 				tmp_vendor_info[VENDOR_INFO_MAX_SIZE-1] = '\0';
 				pBuf += VENDOR_INFO_MAX_SIZE-1;
 
