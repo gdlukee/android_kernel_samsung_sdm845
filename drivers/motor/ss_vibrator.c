@@ -81,7 +81,7 @@ struct ss_vib {
 
 	unsigned int vib_pwm_gpio;	/* gpio number for vibrator pwm */
 	unsigned int vib_en_gpio;	/* gpio number of vibrator enable */
-	unsigned int vib_power_gpio;	/* gpio number of vibrator boost */
+	int vib_power_gpio;	/* gpio number of vibrator boost */
 	unsigned int flag_en_gpio;
 	enum driver_chip chip_model;
 	char vib_type[MAX_LEN_VIB_TYPE];
@@ -132,7 +132,7 @@ char boost_power_on(struct ss_vib *vib, char requester, char onoff)
 	}
 
 	if (vib != NULL) {
-		if (vib->vib_power_gpio > 0) {
+		if (gpio_is_valid(vib->vib_power_gpio)) {
 			if (motor_on || hrm_on)
 				gpio_direction_output(vib->vib_power_gpio, 1);
 			else
@@ -537,9 +537,16 @@ static int vibrator_parse_dt(struct ss_vib *vib)
 	} else
 		vib->flag_en_gpio = 1;
 
+#if defined(CONFIG_BOOST_POWER_SHARE)
 	vib->vib_power_gpio = of_get_named_gpio(np, "samsung,vib_power", 0);
-	if (!gpio_is_valid(vib->vib_power_gpio))
-		pr_err("%s:%d, power gpio not specified\n", __func__, __LINE__);
+	if (vib->vib_power_gpio < 0)
+		return vib->vib_power_gpio;
+
+	rc = devm_gpio_request_one(vib->dev, vib->vib_power_gpio,
+				   GPIOF_OUT_INIT_LOW, "vibrator-boost");
+	if (rc)
+		return rc;
+#endif
 
 	rc = of_property_read_u32(np, "samsung,chip_model", &vib->chip_model);
 	if (vib->chip_model == 2) {
@@ -1087,9 +1094,7 @@ static int ss_vibrator_probe(struct platform_device *pdev)
 	if (!virt_mmss_gp1_base)
 		panic("[VIB]: Unable to ioremap MSM_MMSS_GP1 memory!");
 
-#if defined(CONFIG_BOOST_POWER_SHARE)
-		boost_power_on(vib, BOOST_REQUESTER_MOTOR, 0);
-#else
+#if !defined(CONFIG_BOOST_POWER_SHARE)
 	vib->power_onoff = regulator_power_onoff;
 #endif
 	vib->intensity = MAX_INTENSITY;
