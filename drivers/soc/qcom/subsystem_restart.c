@@ -30,6 +30,7 @@
 #include <trace/events/trace_msm_pil_event.h>
 #include <linux/soc/qcom/smem_state.h>
 #include <linux/of_irq.h>
+#include <linux/of_gpio.h>
 #include <linux/of.h>
 #include <asm/current.h>
 #include <linux/timer.h>
@@ -1580,6 +1581,19 @@ err:
 	return tmp;
 }
 
+static int __get_gpio(struct subsys_desc *desc, const char *prop, int *gpio)
+{
+	struct device_node *dnode = desc->dev->of_node;
+	int ret = -ENOENT;
+
+	if (of_find_property(dnode, prop, NULL)) {
+		*gpio = of_get_named_gpio(dnode, prop, 0);
+		ret = *gpio < 0 ? *gpio : 0;
+	}
+
+	return ret;
+}
+
 static int __get_irq(struct subsys_desc *desc, const char *prop,
 		unsigned int *irq)
 {
@@ -1650,6 +1664,15 @@ static int subsys_parse_devicetree(struct subsys_desc *desc)
 	ret = __get_smem_state(desc, "qcom,force-stop", &desc->force_stop_bit);
 	if (ret && ret != -ENOENT)
 		return ret;
+
+#ifdef CONFIG_SENSORS_SSC
+	ret = __get_gpio(desc, "qcom,gpio-sensor-ldo", &desc->gpio_sensor_ldo);
+	if (ret && ret != -ENOENT) {
+		pr_err("[%s]: Error getting sensor_ldo gpio (%d)\n",
+		       desc->name, desc->gpio_sensor_ldo);
+		return ret;
+	}
+#endif
 
 	if (of_property_read_bool(pdev->dev.of_node,
 					"qcom,pil-generic-irq-handler")) {

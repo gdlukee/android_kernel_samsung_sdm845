@@ -5,6 +5,7 @@
 
 #include <linux/kernel.h>
 #include <linux/err.h>
+#include <linux/gpio.h>
 #include <linux/io.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
@@ -709,6 +710,15 @@ static int pil_auth_and_reset(struct pil_desc *pil)
 	if (rc)
 		goto err_reset;
 
+#ifdef CONFIG_SENSORS_SSC
+	if (d->subsys_desc.gpio_sensor_ldo > 0) {
+		gpio_set_value(d->subsys_desc.gpio_sensor_ldo, 1);
+		pr_info("%s: %s gpio_sensor_ldo(%d) enable(%d)\n", __func__,
+			d->subsys_desc.name, d->subsys_desc.gpio_sensor_ldo,
+			gpio_get_value(d->subsys_desc.gpio_sensor_ldo));
+	}
+#endif
+
 	return scm_ret;
 err_reset:
 	disable_unprepare_clocks(d->clks, d->clk_count);
@@ -753,6 +763,14 @@ static int pil_shutdown_trusted(struct pil_desc *pil)
 	disable_regulators(d, d->proxy_regs, d->proxy_reg_count, false);
 
 	do_bus_scaling_request(pil, 0);
+
+#ifdef CONFIG_SENSORS_SSC
+	if (d->subsys_desc.gpio_sensor_ldo > 0) {
+		gpio_set_value(d->subsys_desc.gpio_sensor_ldo, 0);
+		pr_info("%s: %s gpio_sensor_ldo disable\n", __func__,
+			d->subsys_desc.name);
+	}
+#endif
 
 	if (rc)
 		return rc;

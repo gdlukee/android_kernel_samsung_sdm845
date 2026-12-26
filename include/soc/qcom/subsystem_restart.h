@@ -123,6 +123,9 @@ struct subsys_desc {
 #ifdef CONFIG_SETUP_SSR_NOTIF_TIMEOUTS
 	struct subsys_notif_timeout timeout_data;
 #endif /* CONFIG_SETUP_SSR_NOTIF_TIMEOUTS */
+#ifdef CONFIG_SENSORS_SSC
+	int gpio_sensor_ldo;
+#endif
 };
 
 /**
