@@ -2279,6 +2279,7 @@
 				qcom,mdss-dsi-v-back-porch = <124>;
 				qcom,mdss-dsi-v-front-porch = <120>;
 				qcom,mdss-dsi-panel-framerate = <60>;
+				qcom,mdss-dsi-panel-clockrate = <898502400>;
 				qcom,mdss-dsi-panel-phy-timings = [00 21 09 09 24 23 08 08 08 03 04 00];
 				qcom,mdss-dsi-timing-switch-command = [
 					29 00 00 00 00 00 03 9F A5 A5		/* LV1 (9F) unlock */
@@ -2434,6 +2435,7 @@
 				qcom,mdss-dsi-v-back-porch = <124>;
 				qcom,mdss-dsi-v-front-porch = <860>;
 				qcom,mdss-dsi-panel-framerate = <60>;
+				qcom,mdss-dsi-panel-clockrate = <898502400>;
 				qcom,mdss-dsi-panel-phy-timings = [00 21 09 09 24 23 08 08 08 03 04 00];
 				qcom,mdss-dsi-timing-switch-command = [
 					29 00 00 00 00 00 03 9F A5 A5		/* LV1 (9F) unlock */
@@ -2588,6 +2590,7 @@
 				qcom,mdss-dsi-v-back-porch = <124>;
 				qcom,mdss-dsi-v-front-porch = <1600>;
 				qcom,mdss-dsi-panel-framerate = <60>;
+				qcom,mdss-dsi-panel-clockrate = <898502400>;
 				qcom,mdss-dsi-panel-phy-timings = [00 21 09 09 24 23 08 08 08 03 04 00];
 				qcom,mdss-dsi-timing-switch-command = [
 					29 00 00 00 00 00 03 9F A5 A5		/* LV1 (9F) unlock */
