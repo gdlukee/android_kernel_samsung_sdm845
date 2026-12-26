@@ -988,7 +988,7 @@ static int pcal6524_gpio_probe(struct i2c_client *client,
 		dev_err(&client->dev,
 				"Failed to create device for expander\n");
 		ret = -ENODEV;
-		goto err;
+		goto err_gpio;
 	}
 
 	ret = sysfs_create_file(&pcal6524_dev->kobj, &dev_attr_expgpio.attr);
@@ -999,18 +999,13 @@ static int pcal6524_gpio_probe(struct i2c_client *client,
 	}
 
 	dev->dentry = debugfs_create_dir("expander", NULL);
-	if (IS_ERR_OR_NULL(dev->dentry)) {
-		dev_err(&client->dev,
-				"Failed to create debugfs dir for expander\n");
-		goto err_debug_dir;
-
-	}
-	debugfs_file = debugfs_create_file("gpio", S_IFREG | S_IRUGO,
-			dev->dentry, NULL, &expander_operations);
-	if (IS_ERR_OR_NULL(debugfs_file)) {
-		dev_err(&client->dev,
-				"Failed to create debugfs file for gpio\n");
-		goto err_debug_file;
+	if (!IS_ERR_OR_NULL(dev->dentry)) {
+		debugfs_file = debugfs_create_file("gpio", S_IFREG | S_IRUGO,
+				dev->dentry, NULL, &expander_operations);
+		if (IS_ERR_OR_NULL(debugfs_file)) {
+			debugfs_remove_recursive(dev->dentry);
+			dev->dentry = NULL;
+		}
 	}
 
 	i2c_set_clientdata(client, dev);
@@ -1018,12 +1013,10 @@ static int pcal6524_gpio_probe(struct i2c_client *client,
 
 	return 0;
 
-err_debug_file:
-	debugfs_remove_recursive(dev->dentry);
-err_debug_dir:
-	sysfs_remove_file(&pcal6524_dev->kobj, &dev_attr_expgpio.attr);
 err_destroy:
 	sec_device_destroy(pcal6524_dev->devt);
+err_gpio:
+	gpiochip_remove(&dev->gpio_chip);
 err:
 	pcal6524_power_ctrl(pdata, POWER_OFF);
 	mutex_destroy(&dev->lock);
