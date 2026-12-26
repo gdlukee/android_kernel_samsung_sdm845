@@ -142,7 +142,7 @@ static int max77705_rgb_number(struct led_classdev *led_cdev,
 }
 
 static void max77705_rgb_set(struct led_classdev *led_cdev,
-				unsigned int brightness)
+				enum led_brightness brightness)
 {
 	const struct device *parent = led_cdev->dev->parent;
 	struct max77705_rgb *max77705_rgb = dev_get_drvdata(parent);
@@ -244,7 +244,7 @@ static void max77705_rgb_set_state(struct led_classdev *led_cdev,
 	}
 }
 
-static unsigned int max77705_rgb_get(struct led_classdev *led_cdev)
+static enum led_brightness max77705_rgb_get(struct led_classdev *led_cdev)
 {
 	const struct device *parent = led_cdev->dev->parent;
 	struct max77705_rgb *max77705_rgb = dev_get_drvdata(parent);
