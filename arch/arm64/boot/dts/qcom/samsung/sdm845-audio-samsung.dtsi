@@ -149,10 +149,13 @@
 	qcom,msm-mbhc-hs-mic-min-threshold-mv = <640>;
 	samsung,mbhc-btn-thresholds-mv = <13 88 138 225 450 620 620 620>;
 
-	pinctrl-names = "quat_mi2s_disable", "quat_mi2s_enable";
+	pinctrl-names = "quat_mi2s_disable", "quat_mi2s_enable",
+			"quat_tdm_disable", "quat_tdm_enable";
 	pinctrl-0 = <&quat_mi2s_sleep &quat_mi2s_sd0_sleep &quat_mi2s_sd1_sleep>;
 	pinctrl-1 = <&quat_mi2s_active &quat_mi2s_sd0_active
 		     &quat_mi2s_sd1_active>;
+	pinctrl-2 = <&quat_tdm_sleep &quat_tdm_dout_sleep>;
+	pinctrl-3 = <&quat_tdm_active &quat_tdm_dout_active>;
 
 	mbhc-button-thres = <&det_zones 13 63>,
 		 <&det_zones 88 138>,
