@@ -987,6 +987,7 @@ static ssize_t ss_read_mtp_show(struct device *dev,
 		len += snprintf(buf + len, 100, "ex) echo CA 1 20 > read_mtp \n");
 		len += snprintf(buf + len, 100, "- read 20bytes of CAh register from 2nd para. \n");
 	}
+	mutex_unlock(&mtp_lock);
 
 	return strlen(buf);
 }
