@@ -4660,8 +4660,6 @@ int dsi_panel_update_pps(struct dsi_panel *panel)
 	ss_send_cmd(panel->panel_private, TX_LEVEL0_KEY_ENABLE);
 #endif
 
-	ss_send_cmd(panel->panel_private, TX_LEVEL0_KEY_ENABLE);
-
 	priv_info = panel->cur_mode->priv_info;
 
 
