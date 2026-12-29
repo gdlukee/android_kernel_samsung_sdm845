@@ -2420,6 +2420,7 @@
 				qcom,mdss-dsc-slice-per-pkt = <1>;
 				qcom,mdss-dsc-bit-per-component = <8>;
 				qcom,mdss-dsc-bit-per-pixel = <8>;
+				qcom,mdss-pps-delay-ms = <10>;
 				qcom,mdss-dsc-block-prediction-enable;
 			};
 			fhd {
@@ -2574,6 +2575,7 @@
 				qcom,mdss-dsc-slice-per-pkt = <1>;
 				qcom,mdss-dsc-bit-per-component = <8>;
 				qcom,mdss-dsc-bit-per-pixel = <8>;
+				qcom,mdss-pps-delay-ms = <10>;
 				qcom,mdss-dsc-block-prediction-enable;
 			};
 
@@ -2730,6 +2732,7 @@
 				qcom,mdss-dsc-slice-per-pkt = <1>;
 				qcom,mdss-dsc-bit-per-component = <8>;
 				qcom,mdss-dsc-bit-per-pixel = <8>;
+				qcom,mdss-pps-delay-ms = <10>;
 				qcom,mdss-dsc-block-prediction-enable;
 			};
 		};
