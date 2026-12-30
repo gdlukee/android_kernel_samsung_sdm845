@@ -13,6 +13,14 @@
 	power-source = <1>;
 };
 
+&qupv3_se10_i2c_sleep {
+	config {
+		/delete-property/ bias-pull-up;
+		bias-disable;
+		input-enable;
+	};
+};
+
 &apps_rsc {
 	rpmh-regulator-ldoa14 {
 		pm8998_l14: regulator-l14 {
