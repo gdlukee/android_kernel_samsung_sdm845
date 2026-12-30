@@ -1449,7 +1449,7 @@ static int userfaultfd_register(struct userfaultfd_ctx *ctx,
 	ret = 0;
 	do {
 		const bool any_mode_removed = vma->vm_flags &
-			(VM_UFFD_MISSING | VM_UFFD_WP) & ~vm_flags;
+			__VM_UFFD_FLAGS & ~vm_flags;
 
 		cond_resched();
 
