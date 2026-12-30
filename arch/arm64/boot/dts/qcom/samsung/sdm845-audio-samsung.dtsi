@@ -113,6 +113,16 @@
 	qcom,msm-mi2s-tx-lines = <1>;
 };
 
+&dai_tert_auxpcm {
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&tert_aux_pcm_active
+		     &tert_aux_pcm_din_active
+		     &tert_aux_pcm_dout_active>;
+	pinctrl-1 = <&tert_aux_pcm_sleep
+		     &tert_aux_pcm_din_sleep
+		     &tert_aux_pcm_dout_sleep>;
+};
+
 &snd_934x {
 	/delete-property/ qcom,wcn-btfm;
 	/delete-property/ qcom,hph-en0-gpio;
